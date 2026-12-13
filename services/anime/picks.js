@@ -157,6 +157,18 @@ function unrate(userId, pickId) {
 	return movieRequest('POST', `/anime-picks/${part(userId)}/${part(pickId)}/unrate`, {});
 }
 
+function traktNote(target) {
+	if (!target) return 'Trakt 上找不到可靠的对应条目，这部只能看链接';
+	if (target.seasonNumbers?.length) {
+		return `Trakt 将这部拆为第 ${target.seasonNumbers.join('、')} 季，点「想看」会一起加入。`;
+	}
+	if (target.episodes?.length === 2) {
+		const [first, last] = target.episodes;
+		return `Trakt 第 ${target.season} 季第 ${first}–${last} 集 ·「想看」和评分按整季计算，「看过了」只记录这些集。`;
+	}
+	return null;
+}
+
 function cardText(card, filters) {
 	const when = card.season && card.year ? `${card.year} ${SEASON_NAMES[card.season] ?? ''}` : card.year ? String(card.year) : null;
 	const meta = [
@@ -187,7 +199,7 @@ function cardText(card, filters) {
 		summary,
 		[
 			scores || null,
-			card.trakt ? null : 'Trakt 上找不到对应的季，这部只能看链接',
+			traktNote(card.trakt),
 			card.mode === 'airing' && !filters.airing ? `不想在推荐里看到新番？到网站设定关掉：${SETTINGS_URL}` : null,
 			card.usedBonus ? '这次用了 1 次奖励次数' : null,
 			quotaLine(card),
