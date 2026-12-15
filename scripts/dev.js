@@ -18,8 +18,8 @@ const { messagingApi } = require('@line/bot-sdk');
 
 const ROOT = path.join(__dirname, '..');
 const LINE_PORT = 8787;
-const TUNNEL_CONTAINER = 'yohaneowo-dev-tunnel';
-const XHS_CONTAINER = 'yohaneowo-dev-xhs';
+const TUNNEL_CONTAINER = 'finalbot-dev-tunnel';
+const XHS_CONTAINER = 'finalbot-dev-xhs';
 const XHS_PORT = 5556;
 const QUICK_TUNNEL_URL_PATTERN = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
 const NAMED_TUNNEL_READY_PATTERN = /Registered tunnel connection/;

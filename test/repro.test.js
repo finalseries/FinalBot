@@ -261,7 +261,7 @@ test('buildReport: an empty file, a timeout and a vanished runner are all report
 // ---------------------------------------------------------------- staging safety
 
 test('assertSafeTarEntries: no absolute paths, no .., no drive letters', () => {
-	assertSafeTarEntries(['yohaneowo-bot-abc/', 'yohaneowo-bot-abc/services/media.js']);
+	assertSafeTarEntries(['finalbot-abc/', 'finalbot-abc/services/media.js']);
 	for (const bad of ['/etc/passwd', 'a/../../b', '../x', 'C:/Windows/x']) {
 		assert.throws(() => assertSafeTarEntries([bad]), (error) => error.code === 'UNSAFE_ARCHIVE', bad);
 	}
@@ -269,13 +269,13 @@ test('assertSafeTarEntries: no absolute paths, no .., no drive letters', () => {
 
 test('findArchiveTop: the top directory is found even when the tar lists a pax_global_header first (busybox does)', () => {
 	const sha = 'c'.repeat(40);
-	const busybox = ['pax_global_header', 'yohaneowo-bot-5adaaef/', 'yohaneowo-bot-5adaaef/services/media.js'];
-	assert.deepEqual(findArchiveTop(busybox), { directory: 'yohaneowo-bot-5adaaef', ref: '5adaaef' });
-	assert.deepEqual(findArchiveTop(busybox.slice(1)), { directory: 'yohaneowo-bot-5adaaef', ref: '5adaaef' });
-	assert.deepEqual(findArchiveTop([`yohaneowo-bot-${sha}/`]), { directory: `yohaneowo-bot-${sha}`, ref: sha });
+	const busybox = ['pax_global_header', 'finalbot-5adaaef/', 'finalbot-5adaaef/services/media.js'];
+	assert.deepEqual(findArchiveTop(busybox), { directory: 'finalbot-5adaaef', ref: '5adaaef' });
+	assert.deepEqual(findArchiveTop(busybox.slice(1)), { directory: 'finalbot-5adaaef', ref: '5adaaef' });
+	assert.deepEqual(findArchiveTop([`finalbot-${sha}/`]), { directory: `finalbot-${sha}`, ref: sha });
 	assert.equal(findArchiveTop(['pax_global_header', 'README.md']), null);
 	assert.equal(findArchiveTop([]), null);
-	assert.equal(findArchiveTop(['yohaneowo-bot-notasha/x']), null);
+	assert.equal(findArchiveTop(['finalbot-notasha/x']), null);
 });
 
 test('readArchiveSha: the full SHA comes from the pax global header GitHub puts first in the archive', () => {
@@ -577,11 +577,11 @@ test('git does not know the version (--source git): a setup error, exit 3, nothi
 // A GitHub-style source archive: one top directory named <repo>-<full sha>.
 function makeArchive(shortRef) {
 	const source = path.join(root, 'archive-src');
-	const top = path.join(source, `yohaneowo-bot-${shortRef}`);
+	const top = path.join(source, `finalbot-${shortRef}`);
 	makeTree(top);
 	fs.mkdirSync(path.join(top, 'node_modules'));
 	fs.writeFileSync(path.join(top, 'node_modules', '.package-lock.json'), '{}');
-	execFileSync('tar', ['-czf', 'archive.tgz', '-C', 'archive-src', `yohaneowo-bot-${shortRef}`], { cwd: root });
+	execFileSync('tar', ['-czf', 'archive.tgz', '-C', 'archive-src', `finalbot-${shortRef}`], { cwd: root });
 	return fs.readFileSync(path.join(root, 'archive.tgz'));
 }
 
@@ -598,7 +598,7 @@ test('no .git next to the script (the dev container): the version comes from Git
 	assert.equal(code, EXIT.OK);
 	assert.equal(json.ok, true);
 	assert.deepEqual([json.version_sha, json.version_source], [FULL_SHA, 'github']);
-	assert.deepEqual(asked, ['https://codeload.github.com/yohaneowo/yohaneowo-bot/tar.gz/aaaaaaa']);
+	assert.deepEqual(asked, ['https://codeload.github.com/finalseries/finalbot/tar.gz/aaaaaaa']);
 	assert.match(json.log_tail.join('\n'), /dependencies visible=true/, 'the version ran on the real node_modules');
 	assert.deepEqual(fs.readdirSync(stagingRoot), []);
 	assert.equal(fs.readFileSync(path.join(repo, 'node_modules', 'marker.txt'), 'utf8'), 'the real dependencies');
@@ -606,9 +606,9 @@ test('no .git next to the script (the dev container): the version comes from Git
 
 test('a real GitHub-style archive (made by git archive: it starts with a pax_global_header entry) is read correctly', { skip: !haveGit || !haveTar }, async () => {
 	const { repo: source, sha } = makeRepo({ git: true });
-	execFileSync('git', ['archive', '--format=tar.gz', `--prefix=yohaneowo-bot-${sha.slice(0, 8)}/`, '-o', path.join(root, 'real.tgz'), sha], { cwd: source });
+	execFileSync('git', ['archive', '--format=tar.gz', `--prefix=finalbot-${sha.slice(0, 8)}/`, '-o', path.join(root, 'real.tgz'), sha], { cwd: source });
 	const listing = execFileSync('tar', ['-tzf', 'real.tgz'], { cwd: root, encoding: 'utf8' }).split('\n');
-	assert.ok(listing[0].startsWith('pax_global_header') || listing[0].startsWith(`yohaneowo-bot-${sha.slice(0, 8)}/`), listing[0]);
+	assert.ok(listing[0].startsWith('pax_global_header') || listing[0].startsWith(`finalbot-${sha.slice(0, 8)}/`), listing[0]);
 	const archive = fs.readFileSync(path.join(root, 'real.tgz'));
 	fs.rmSync(path.join(source, '.git'), { recursive: true, force: true });
 	const stagingRoot = newStagingRoot();
@@ -639,10 +639,10 @@ test('GitHub does not have the commit: a setup error, exit 3', async () => {
 
 test('an archive that is not a version of the bot is refused', { skip: !haveTar }, async () => {
 	const { repo } = makeRepo();
-	const empty = path.join(root, 'empty-src', `yohaneowo-bot-${FULL_SHA}`);
+	const empty = path.join(root, 'empty-src', `finalbot-${FULL_SHA}`);
 	fs.mkdirSync(empty, { recursive: true });
 	fs.writeFileSync(path.join(empty, 'README.md'), 'hello');
-	execFileSync('tar', ['-czf', 'empty.tgz', '-C', 'empty-src', `yohaneowo-bot-${FULL_SHA}`], { cwd: root });
+	execFileSync('tar', ['-czf', 'empty.tgz', '-C', 'empty-src', `finalbot-${FULL_SHA}`], { cwd: root });
 	const archive = fs.readFileSync(path.join(root, 'empty.tgz'));
 	const stagingRoot = newStagingRoot();
 	const { code, json } = await runMain([URL_A, '--ref', 'aaaaaaa', '--min-free-mb', '0'], { repo, stagingRoot, fetchImpl: async () => new Response(archive, { status: 200 }) });

@@ -4,9 +4,9 @@
 // the single-manifest images that plain `docker build` + `docker push` produced.
 const { spawnSync } = require('node:child_process');
 
-const IMAGE = 'yohane0w0/yohaneowo-bot';
+const IMAGE = 'yohane0w0/finalbot';
 // The default "docker" builder can't push an image index; a docker-container builder can.
-const BUILDER = 'yohaneowo-builder';
+const BUILDER = 'finalbot-builder';
 const PLATFORM = 'linux/amd64';
 
 const tags = process.argv.slice(2);

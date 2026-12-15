@@ -24,6 +24,7 @@ const {
 	reportBusy,
 } = require('./services/mediaPost');
 const {
+	ADMIN_PROJECT,
 	adminApiEnabled,
 	syncGroups,
 	reportJoin,
@@ -96,7 +97,7 @@ async function reportPortfolioToAdmin() {
 
 async function reportDependenciesToAdmin() {
 	try {
-		await reportDependencies('yohaneowo-bot', await collectDependencies());
+		await reportDependencies(ADMIN_PROJECT, await collectDependencies());
 	}
 	catch (error) {
 		console.warn('Dependency report to the admin failed:', error.message);

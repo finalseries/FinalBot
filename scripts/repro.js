@@ -28,7 +28,7 @@ const execFileAsync = promisify(execFile);
 
 const REPO_ROOT = path.join(__dirname, '..');
 const RUNNER_PATH = path.join(__dirname, 'repro-runner.js');
-const GITHUB_REPO = 'yohaneowo/yohaneowo-bot';
+const GITHUB_REPO = 'finalseries/finalbot';
 const DEFAULT_MAX_BYTES = 9_800_000;
 const DEFAULT_TIMEOUT_SECONDS = 300;
 const DEFAULT_MIN_FREE_MB = 500;

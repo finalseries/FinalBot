@@ -1,9 +1,9 @@
 services:
-    portfolio-bot:
+    finalbot:
         build: .
         # :latest is the stable (main) build, :dev the develop build (npm run docker:release / docker:dev).
-        image: yohane0w0/yohaneowo-bot:${IMAGE_TAG:-latest}
-        container_name: yohaneowo-bot
+        image: yohane0w0/finalbot:${IMAGE_TAG:-latest}
+        container_name: finalbot
         restart: unless-stopped
         init: true
         # Dynamic voice channel state (/voice-hub); survives image updates.

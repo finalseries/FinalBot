@@ -18,7 +18,7 @@ COPY --chown=node:node . .
 # Persistent state (dynamic voice channels); compose mounts a volume here.
 RUN mkdir -p /app/data && chown node:node /app/data
 
-# Secrets come from Doppler at start when DOPPLER_TOKEN (a service token for the prd config) is
+# Secrets come from Doppler at start when DOPPLER_TOKEN (a config-scoped service token) is
 # set; without it the container uses its plain environment (env_file in the dev compose files).
 COPY --from=dopplerhq/cli:3 /bin/doppler /usr/local/bin/doppler
 

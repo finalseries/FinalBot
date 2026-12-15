@@ -1,26 +1,34 @@
 {
-	"name": "yohaneowo-bot",
+	"name": "finalbot",
 	"version": "1.0.0",
 	"main": "index.js",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/finalseries/finalbot.git"
+	},
+	"homepage": "https://github.com/finalseries/finalbot#readme",
+	"bugs": {
+		"url": "https://github.com/finalseries/finalbot/issues"
+	},
 	"scripts": {
-		"start": "doppler run -p yohaneowo-bot -c prd -- node index.js",
-		"dev": "doppler run -p yohaneowo-bot -c dev -- node scripts/dev.js",
-		"dev:dc": "doppler run -p yohaneowo-bot -c dev -- node index.js",
-		"line": "doppler run -p yohaneowo-bot -c prd -- node line.js",
-		"line:dev": "doppler run -p yohaneowo-bot -c dev -- node line.js",
-		"deploy": "doppler run -p yohaneowo-bot -c prd -- node deploy-commands.js",
-		"deploy:dev": "doppler run -p yohaneowo-bot -c dev -- node deploy-commands.js",
+		"start": "doppler run -p finalbot -c prd -- node index.js",
+		"dev": "doppler run -p finalbot -c dev -- node scripts/dev.js",
+		"dev:dc": "doppler run -p finalbot -c dev -- node index.js",
+		"line": "doppler run -p finalbot -c prd -- node line.js",
+		"line:dev": "doppler run -p finalbot -c dev -- node line.js",
+		"deploy": "doppler run -p finalbot -c prd -- node deploy-commands.js",
+		"deploy:dev": "doppler run -p finalbot -c dev -- node deploy-commands.js",
 		"docker:dev": "node scripts/docker-publish.js dev",
 		"docker:release": "node scripts/docker-publish.js latest",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "node --test \"test/*.test.js\"",
-		"movies:import": "doppler run -p yohaneowo-bot -c dev -- node scripts/import-movies.js --confirm-dev"
+		"movies:import": "doppler run -p finalbot -c dev -- node scripts/import-movies.js --confirm-dev"
 	},
 	"author": "",
 	"license": "PolyForm-Noncommercial-1.0.0",
 	"keywords": [],
-	"description": "",
+	"description": "FinalBot for Discord and LINE",
 	"dependencies": {
 		"@line/bot-sdk": "^11.3.0",
 		"ccxt": "^4.5.85",

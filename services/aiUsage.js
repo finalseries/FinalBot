@@ -1,12 +1,11 @@
 const { AsyncLocalStorage } = require('node:async_hooks');
-const { aiGatewayRequest, adminApiEnabled } = require('./adminApi');
+const { ADMIN_PROJECT, aiGatewayRequest, adminApiEnabled } = require('./adminApi');
 
 // Every AI API call (Claude, Voyage…) goes through yohaneowo-admin's gateway: admin holds the keys,
 // calls the provider and writes the AI调用日志 itself (which feature, model, tokens, time, and whose
 // cost it is). Whose cost: code that acts for someone wraps the work in withAiCaller(); calls
 // outside any caller, or explicitly in SYSTEM_CALLER, are shared costs (e.g. vectors for new movies
 // that every subscriber reuses) and land on "system".
-const PROJECT = 'yohaneowo-bot';
 const SYSTEM_CALLER = { platform: 'system' };
 
 const callerScope = new AsyncLocalStorage();
@@ -21,7 +20,7 @@ function withAiCaller(caller, fn) {
 function callAi(kind, { feature, body, timeoutMs }) {
 	const caller = callerScope.getStore() ?? SYSTEM_CALLER;
 	return aiGatewayRequest(`/${kind}`, {
-		project: PROJECT,
+		project: ADMIN_PROJECT,
 		feature,
 		caller: {
 			platform: caller.platform,

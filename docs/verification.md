@@ -1,6 +1,6 @@
 # 验证流程（改动 bot 后必须交出的证据）
 
-适用：任何改动 yohaneowo-bot 的人或 AI。完成后先按本文跑检查、交证据，复核（Tess）才审。起因：YouTube Shorts 送出 0 bytes 空档，bot 当成功并删了使用者原讯息。
+适用：任何改动 FinalBot 的人或 AI。完成后先按本文跑检查、交证据，复核（Tess）才审。起因：YouTube Shorts 送出 0 bytes 空档，bot 当成功并删了使用者原讯息。
 
 本文只描述验证，不是功能代码。「已核实」的内容都附日期与来源；「待确认」的没有查到，不要当成事实。
 
@@ -10,7 +10,7 @@
 - 不碰 `prd`：不跑 `npm start`、`npm run deploy`、`npm run line`、`npm run docker:release`。
 - 不向真实 Discord／LINE 发测试讯息，不删真人讯息，不读写真人资料。验证用单元测试和不发送的 fixture（假 message、假 `postMedia`、假 probe、假 fetch）。
 - **不要另开第二个 bot。** `dev`（本机）与 `stg`（Coolify 上的测试 bot）是同一个 Discord 测试 bot 的 token（见 `CLAUDE.md`），本机 `npm run dev` / `dev:dc` 与 Coolify 同时跑会出现两个实例。要在真实 Discord 看效果，先问老板，或交给 Tess（push develop 后看 Coolify 上的测试 bot）。
-- 不打印密钥。Doppler 只看变量名：`env -u PWD doppler secrets --only-names -p yohaneowo-bot -c <dev|stg|prd>`（Git Bash 要加 `env -u PWD`）。
+- 不打印密钥。Doppler 只看变量名：`env -u PWD doppler secrets --only-names -p finalbot -c <dev|stg|prd>`（Git Bash 要加 `env -u PWD`）。
 - 证据里只贴站点域名，不贴完整私人连结。永远不要 stage `node_modules/.package-lock.json`。
 
 ## 已核实的指令与环境（2026-11-16，Windows 本机）
@@ -23,7 +23,7 @@
 | Doppler 配置    | 存在 `dev`、`stg`、`prd` 三个配置，`GUILD_ID` 等变数在三者都有；`dev`、`stg` 的 `GUILD_ID` 与 `prd` 不同（只比对了哈希，没有看到值）                                                                                                                                            |
 | ffmpeg／ffprobe | 本机有（2023-08-28 build）；正式与 dev 容器也有（Tess 2026-11-16 验收记录）                                                                                                                                                                                                     |
 | yt-dlp          | **本机没有**（`which yt-dlp` 找不到）。所以本机不能做真实站点下载。Coolify 上的 dev 容器有（2026-11-17 读到 2026.10.26），真实站点的解析检查要在那里做（见下「测试环境」）                                                                                                      |
-| 测试版部署      | push `develop` → Coolify `yohaneowo-bot-dev`（Doppler `stg`）；push `main` → `yohaneowo-bot`（`prd`）。来源：`CLAUDE.md`                                                                                                                                                        |
+| 测试版部署      | push `develop` → Coolify `finalbot-dev`（Doppler `stg`）；push `main` → `finalbot`（`prd`）。来源：`CLAUDE.md`                                                                                                                                                        |
 
 ## 测试环境（2026-11-17 已核实）
 

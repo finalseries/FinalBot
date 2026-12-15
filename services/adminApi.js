@@ -5,6 +5,8 @@
 const util = require('node:util');
 const { AsyncLocalStorage } = require('node:async_hooks');
 
+// Keep the historical admin key until dependency rows and AI usage history migrate together.
+const ADMIN_PROJECT = 'yohaneowo-bot';
 const ADMIN_API_URL = (process.env.ADMIN_API_URL ?? '').replace(/\/+$/, '');
 const ADMIN_API_TOKEN = process.env.ADMIN_API_TOKEN ?? '';
 const REQUEST_TIMEOUT_MS = 5 * 1000;
@@ -292,6 +294,7 @@ async function aiGatewayRequest(path, body, timeoutMs) {
 }
 
 module.exports = {
+	ADMIN_PROJECT,
 	movieRequest,
 	dotaRequest,
 	aiGatewayRequest,

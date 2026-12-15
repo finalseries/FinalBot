@@ -40,13 +40,14 @@ test('parseTorrent rejects a torrent whose hash differs and malformed data', () 
 
 test('fetchTorrentMeta returns metadata from a matching cache response', async () => {
 	let requested;
-	const fetchImpl = async (url) => {
-		requested = url;
+	const fetchImpl = async (url, { headers }) => {
+		requested = { url, headers };
 		return new Response(MULTI.buffer, { status: 200 });
 	};
 	const meta = await fetchTorrentMeta(MULTI.infohash, { fetchImpl });
 	assert.equal(meta.name, 'Show [1080p]');
-	assert.ok(requested.endsWith(`${MULTI.infohash.toUpperCase()}.torrent`));
+	assert.equal(requested.headers['user-agent'], 'Mozilla/5.0 (compatible; FinalBot)');
+	assert.ok(requested.url.endsWith(`${MULTI.infohash.toUpperCase()}.torrent`));
 });
 
 test('fetchTorrentMeta returns null for misses, wrong torrents, oversize bodies and errors', async () => {

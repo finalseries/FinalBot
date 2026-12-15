@@ -1,6 +1,8 @@
-# yohaneowo-bot
+# FinalBot
 
-个人用的 Discord bot：
+[FinalSeries](https://github.com/finalseries/finalbot) 的 Discord 与 LINE 机器人。
+
+## Discord 功能
 
 - **资产查询**：汇总 Binance、Bybit、Pionex 的资产，附带恐惧贪婪指数和 MSTR mNAV，用 `/portfolio` 查询（不会主动发送）。
 - **链接解析**：
@@ -146,8 +148,8 @@ LINE 不支持上传文件，只能由 LINE 从网址下载。所以 `line.js` �
 2. 在 [LINE Developers](https://developers.line.biz/console/) 打开这个 channel：
    - 在 Basic settings 复制 **Channel secret**；
    - 在 Messaging API 页面发行 **Channel access token**（long-lived）。
-3. 在 Cloudflare Zero Trust 的「Networks → Tunnels」建立 tunnel（类型选 cloudflared），复制 tunnel token。然后加一个 Public Hostname：`line.yohaneowo.com` → `http://line-bot:8787`。
-4. 在 NAS 的 `.env` 里加上下表的 LINE 变量和 `CLOUDFLARE_TUNNEL_TOKEN`，用 `compose.nas.yaml` 启动。
+3. 如果部署在 NAS，在 Cloudflare Zero Trust 的「Networks → Tunnels」建立 tunnel（类型选 cloudflared），复制 tunnel token。然后加一个 Public Hostname：`line.yohaneowo.com` → `http://line-bot:8787`。
+4. 在 Doppler 设置下表的 LINE 变量。NAS 的 `.env` 只放 `DOPPLER_TOKEN` 和 `CLOUDFLARE_TUNNEL_TOKEN`，用 `compose.nas.yaml` 启动。Coolify 使用共用 tunnel，经代理转发到 `line-bot` 的 8787 端口。
 5. 回到 LINE Developers 的 Messaging API 页面：
    - Webhook URL 填 `https://line.yohaneowo.com/webhook`，打开 **Use webhook**，按 **Verify** 应该会显示成功。
 6. 把官方帐号加为好友，再邀请进群组。
@@ -171,7 +173,7 @@ tunnel 有两种模式，由 Doppler 的 `dev` 配置决定：
 
 TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB / Trakt / Wikipedia 请求由 admin 代查（用量在 admin 的「接口管理 → 第三方接口」），Claude 与 Voyage 由 admin 的 AI 转发接口调用（记在「AI管理 → AI调用日志」）。Voyage 免费帐号每分钟约 1 万 token，新订阅者第一次要生成整份观看记录，可能要十几分钟。
 
-放在 Doppler 的 `yohaneowo-bot` 项目：稳定版用 `prd` 配置，测试版用 `dev` 配置。npm 脚本都包在 `doppler run` 里；新电脑先 `doppler login`，再在本目录 `doppler setup`。
+放在 Doppler 的 `finalbot` 项目：稳定版用 `prd`，Coolify 测试版用 `stg`，本机测试用 `dev`。npm 脚本都包在 `doppler run` 里；新电脑先 `doppler login`，再在本目录 `doppler setup`。
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
@@ -209,7 +211,7 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 
 ## 开发（测试 bot，`develop` 分支）
 
-> 测试 bot 现在跟稳定版一样跑在 Coolify 上：push `develop` 就会自动部署 `yohaneowo-bot-dev`（Doppler `stg`，LINE webhook 在 `https://line-dev.yohaneowo.com/webhook`）。本机用下面的方式跑之前，要先在 Coolify 停掉 `yohaneowo-bot-dev`，否则同一个 token 会有两个实例。
+> 测试 bot 现在跟稳定版一样跑在 Coolify 上：push `develop` 就会自动部署 `finalbot-dev`（Doppler `stg`，LINE webhook 在 `https://line-dev.yohaneowo.com/webhook`）。本机用下面的方式跑之前，要先在 Coolify 停掉 `finalbot-dev`，否则同一个 token 会有两个实例。
 
 本机需要 Node 22+、ffmpeg，以及带 curl-cffi 的 yt-dlp（TikTok 需要模拟浏览器，否则会被拦截）：
 
@@ -225,7 +227,9 @@ npm run dev          # 使用 Doppler dev 配置启动 Discord + LINE（含 tunn
 
 ## 部署（稳定版，`main` 分支）
 
-镜像发布在 Docker Hub：`yohane0w0/yohaneowo-bot`。yt-dlp 和 ffmpeg 已经装在镜像里。
+Coolify 用 `compose.coolify.yaml` 从源码构建，稳定版应用名为 `finalbot`。Dockerfile 通过 `DOPPLER_TOKEN` 选择配置，不依赖本机的 Doppler 设置。
+
+NAS 和独立 Compose 的 Docker Hub 发布目标为 `yohane0w0/finalbot`。先确认对应标签已发布再拉取。镜像包含 yt-dlp 和 ffmpeg。从旧版本升级请先看[改名与回退步骤](docs/rename.md)。
 
 同一个 Docker Hub 仓库用 tag 区分版本：
 
@@ -244,7 +248,8 @@ NAS 上使用 `compose.nas.yaml`，它只拉镜像，不会构建。里面包含
 
 - 放在 NAS 上**另一个文件夹**，`.env` 填测试 bot 的设置（Doppler `dev` 配置的内容，`ADMIN_API_URL` 改成电脑的局域网地址），`CLOUDFLARE_TUNNEL_TOKEN` 用测试 tunnel 的 token。这个 compose 没设 `DOPPLER_TOKEN`，所以容器直接用 `.env`。
 - 测试 tunnel 的路由（`line-dev.yohaneowo.com` → `host.docker.internal:8787`）不需要修改：compose 让 LINE bot 容器使用 `host.docker.internal` 这个别名，同一条路由在电脑和 NAS 上都能用。
-- **测试版在 NAS 上运行时，要关掉电脑上的 `npm run dev`**，因为两边用的是同一组测试 bot 的 token。
+- **测试版在 NAS 上运行前，先停掉 Coolify 测试版及电脑上的 `npm run dev`**，因为三者共用测试 bot 的 token。
+
 注册稳定版的 slash 命令：`npm run deploy`。
 
 ## 授权：社区版与商业版

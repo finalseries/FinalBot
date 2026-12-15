@@ -121,7 +121,7 @@ async function fetchTorrentMeta(infohash, options = {}) {
 	} = options;
 	try {
 		const response = await fetchImpl(source.replace('{HASH}', infohash.toUpperCase()), {
-			headers: { 'user-agent': 'Mozilla/5.0 (compatible; yohaneowo-bot)' },
+			headers: { 'user-agent': 'Mozilla/5.0 (compatible; FinalBot)' },
 			signal: AbortSignal.timeout(timeoutMs),
 		});
 		if (!response.ok) return null;
