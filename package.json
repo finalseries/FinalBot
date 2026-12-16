@@ -23,6 +23,7 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "node --test \"test/*.test.js\"",
+		"typecheck": "tsc --noEmit",
 		"movies:import": "doppler run -p finalbot -c dev -- node scripts/import-movies.js --confirm-dev"
 	},
 	"author": "",
@@ -38,7 +39,9 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
+		"@typescript-eslint/parser": "^8.76.0",
 		"eslint": "^10.11.0",
-		"prettier": "^3.9.9"
+		"prettier": "^3.9.9",
+		"typescript": "^5.9.3"
 	}
 }

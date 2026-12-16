@@ -3,8 +3,6 @@
 require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 // Require the necessary discord.js classes
-const fs = require('node:fs');
-const path = require('node:path');
 const cron = require('node-cron');
 const { Client, Collection, Events, GatewayIntentBits, MessageFlags, Partials } = require('discord.js');
 const { getPortfolioSnapshot } = require('./services/portfolio');
@@ -14,7 +12,6 @@ const { setupVoiceHubs } = require('./services/voiceHubs');
 const { setupVoiceLog } = require('./services/voiceLog');
 const { moviesEnabled, runDaily: runDailyMovies, handleFeedbackButton } = require('./services/movies/recommender');
 const { handlePickInteraction } = require('./services/movies/picks');
-const { getFeature: getReportFeature, BUTTON_ID: REPORT_BUTTON_ID, MODAL_PREFIX: REPORT_MODAL_PREFIX } = require('./services/botReport');
 const { handleAnimePickInteraction } = require('./services/anime/picks');
 const { startDotaNotifications } = require('./services/dota/notify');
 const {
@@ -69,6 +66,12 @@ if (mediaAutoDownloadEnabled || magnetConfig.enabled) {
 	);
 	// DM channels are not cached, so they arrive as partials.
 	clientPartials.push(Partials.Channel);
+}
+
+const { collectCommands } = require('./host/collectCommands.ts');
+const { commands, host } = collectCommands();
+for (const intent of host.intents) {
+	if (!clientIntents.includes(intent)) clientIntents.push(intent);
 }
 
 // Create a new client instance
@@ -136,13 +139,7 @@ client.once(Events.ClientReady, async (readyClient) => {
 		console.log('Daily movie recommendations are enabled.');
 	}
 
-	if (getReportFeature().config.enabled) {
-		console.log('Bot problem reports are enabled.');
-		getReportFeature()
-			.redeliverPending()
-			.then((sent) => sent && console.log(`Sent ${sent} bot problem report(s) that had not been delivered.`))
-			.catch((error) => console.warn('[report] Re-sending pending reports failed:', error.message));
-	}
+	for (const onReady of host.onReady) onReady(readyClient);
 });
 
 if (adminApiEnabled) {
@@ -202,25 +199,7 @@ if (magnetConfig.enabled) {
 }
 
 client.commands = new Collection();
-const foldersPath = path.join(__dirname, 'commands');
-const commandFolders = fs.readdirSync(foldersPath);
-for (const folder of commandFolders) {
-	const commandsPath = path.join(foldersPath, folder);
-	const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith('.js'));
-	for (const file of commandFiles) {
-		const filePath = path.join(commandsPath, file);
-		const command = require(filePath);
-		// Set a new item in the Collection with the key as the command name and the value as the exported module
-		if ('data' in command && 'execute' in command) {
-			client.commands.set(command.data.name, command);
-		}
-		else {
-			console.log(
-				`[WARNING] The command at ${filePath} is missing a required "data" or "execute" property.`,
-			);
-		}
-	}
-}
+for (const command of commands) client.commands.set(command.data.name, command);
 
 client.on(Events.InteractionCreate, async (interaction) => {
 	if (interaction.isAutocomplete()) {
@@ -230,14 +209,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
 			.catch((error) => console.warn(`Autocomplete for /${interaction.commandName} failed:`, error.message));
 		return;
 	}
-	if (interaction.isButton() && interaction.customId === REPORT_BUTTON_ID) {
-		await getReportFeature().handleButton(interaction).catch((error) => console.warn('[report] Report button failed:', error.message));
-		return;
-	}
-	if (interaction.isModalSubmit() && interaction.customId.startsWith(REPORT_MODAL_PREFIX)) {
-		await getReportFeature().handleModalSubmit(interaction).catch((error) => console.warn('[report] Report form failed:', error.message));
-		return;
-	}
+	if (await host.dispatch(interaction)) return;
 	if (interaction.isButton() && interaction.customId.startsWith('magnet:')) {
 		await handleMagnetButton(interaction, magnetConfig, magnetState).catch((error) =>
 			console.warn('Magnet button failed:', error.message),

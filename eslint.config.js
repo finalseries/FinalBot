@@ -3,6 +3,16 @@ const js = require('@eslint/js');
 module.exports = [
 	js.configs.recommended,
 	{
+		files: ['host/**/*.ts', 'plugins/**/*.ts'],
+		languageOptions: {
+			parser: require('@typescript-eslint/parser'),
+		},
+		rules: {
+			// TypeScript checks unused locals and parameters without flagging type signatures.
+			'no-unused-vars': 'off',
+		},
+	},
+	{
 		languageOptions: {
 			ecmaVersion: 'latest',
 		},
