@@ -6,6 +6,7 @@ const { AttachmentBuilder, EmbedBuilder, RESTJSONErrorCodes } = require('discord
 const { adminApiEnabled, dotaRequest } = require('../adminApi');
 
 const SITE_URL = process.env.SITE_URL || 'https://yohaneowo.com';
+const DOTA_SITE_URL = (process.env.DOTA_SITE_URL?.trim() || SITE_URL).replace(/\/+$/, '');
 const POLL_MS = 60 * 1000;
 const HEROES_TTL_MS = 24 * 60 * 60 * 1000;
 // A DM that keeps failing for another reason (the site down, Discord hiccups) is given up after this many polls.
@@ -43,7 +44,7 @@ function signed(n) {
 
 async function deathMap(match) {
 	try {
-		const url = `${SITE_URL}/api/dotahub/deathmap?match=${match.matchId}&account=${match.accountId}`;
+		const url = `${DOTA_SITE_URL}/api/dotahub/deathmap?match=${match.matchId}&account=${match.accountId}`;
 		const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
 		if (!response.ok) throw new Error(`HTTP ${response.status}`);
 		// Behind Cloudflare Access (the dev site) the answer is a login page, not the image.
@@ -72,7 +73,7 @@ async function buildMessage(match) {
 	const embed = new EmbedBuilder()
 		.setColor(match.won ? WIN : LOSS)
 		.setTitle(`${hero} · ${match.won ? '胜' : '负'}`)
-		.setURL(`${SITE_URL}/dotahub/matches/${match.matchId}`)
+		.setURL(`${DOTA_SITE_URL}/dotahub/matches/${match.matchId}`)
 		.setDescription([head, '', events.length ? `**死了 ${events.length} 次**\n${lines.join('\n')}` : '**这场没死**'].join('\n').slice(0, 4000))
 		.setFooter({ text: `天梯 · 比赛 ${match.matchId} · 资料来自 STRATZ` })
 		.setTimestamp(new Date(match.startTime * 1000));
