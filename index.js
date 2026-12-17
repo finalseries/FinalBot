@@ -6,7 +6,7 @@ require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
 const cron = require('node-cron');
 const { Client, Collection, Events, GatewayIntentBits, MessageFlags, Partials } = require('discord.js');
 const { getPortfolioSnapshot } = require('./services/portfolio');
-const { extractMediaUrls, isOnlyMediaUrls } = require('./services/media');
+const { autoParseMessage } = require('./services/mediaPost');
 const { createChannelStore, shouldAutoParse } = require('./services/autoParseChannels');
 const { setupVoiceHubs } = require('./services/voiceHubs');
 const { setupVoiceLog } = require('./services/voiceLog');
@@ -14,12 +14,6 @@ const { moviesEnabled, runDaily: runDailyMovies, handleFeedbackButton } = requir
 const { handlePickInteraction } = require('./services/movies/picks');
 const { handleAnimePickInteraction } = require('./services/anime/picks');
 const { startDotaNotifications } = require('./services/dota/notify');
-const {
-	isMediaQueueFull,
-	postMediaForMessage,
-	parseLogContext,
-	reportBusy,
-} = require('./services/mediaPost');
 const {
 	ADMIN_PROJECT,
 	adminApiEnabled,
@@ -162,30 +156,7 @@ if (mediaAutoDownloadEnabled) {
 		if (message.guildId) reportActivity('discord', message.guildId);
 		if (!shouldAutoParse(message, client.autoParseChannels)) return;
 
-		const allUrls = extractMediaUrls(message.content);
-		const urls = allUrls.slice(0, 3);
-		if (!urls.length) return;
-		const logContext = parseLogContext('auto', message.guildId, message.author, message.member);
-		// Stay silent when busy rather than answering every link with a "try later".
-		if (isMediaQueueFull()) {
-			for (const url of urls) reportBusy(url, logContext);
-			return;
-		}
-
-		let allPosted = true;
-		for (const url of urls) {
-			const posted = await postMediaForMessage(message, url, logContext);
-			allPosted &&= posted;
-		}
-
-		// Only delete when every link was posted and the message had nothing else in it.
-		// Needs Manage Messages in servers; bots can never delete a user's DM messages.
-		const handledAll = allPosted && urls.length === allUrls.length;
-		if (handledAll && message.deletable && isOnlyMediaUrls(message.content)) {
-			await message
-				.delete()
-				.catch((error) => console.warn('Failed to delete media link message:', error.message));
-		}
+		await autoParseMessage(message);
 	});
 }
 

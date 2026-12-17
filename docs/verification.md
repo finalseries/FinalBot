@@ -35,7 +35,6 @@
 ## 待确认（没有查到，别假装有）
 
 1. **各站点的固定测试连结**：repo、README、Doppler 变数名里都没有，老板也还没批准固定哪些。在批准前，真实站点下载一律写「未实测」。（2026-11-17 已有一份提议清单交秘书，等老板选。）
-2. 自动删原讯息规则（见下）目前**没有**自动测试；只有 Tess 在 2026-11-16 用不发送的 fixture 验过一次，fixture 不在 repo 里。
 
 ## 必跑（每次改动）
 
@@ -155,9 +154,9 @@ node scripts/repro-check.js <event.json> --feedback <feedback.json> --pubkey <�
 - 规则的先后（先符合的决定）：同一个互动 ID → 原来那张；同链接＋症状＋版本在窗内 → 合并（不占每人与全站名额，只在被合并的单有送时才可能补送）；这个人 24 小时已开满 → 拒绝、不存；否则开新单，有解析记录且全站名额未满才送，否则只存档。
 - 要交的证据：`test/bot-report.test.js`、`test/media-post-report.test.js`、`test/repro.test.js` 通过；功能的真实往返在 dev 容器里用真 HTTP 打到本机接收器，由接收器自己用 `crypto` 验签（见开发记录）。**还没验证**：真实 Discord 里点按钮、右键指令、表单与截图上传（指令要 `npm run deploy:dev` 才会出现）。
 
-### 删原讯息契约（`index.js`）
+### 删原讯息契约（`services/mediaPost.js` 的 `autoParseMessage`）
 
-仅在已订阅频道（含其讨论串）检查删除条件。只有同时满足才删：每个连结都 posted、讯息内连结数 ≤ 3 且全部被处理、讯息只有连结（`isOnlyMediaUrls`）、`message.deletable`。检查四种情况：只贴连结且成功→删；任一失败→不删；连结夹文字→不删；超过 3 条连结→不删。没有 fixture 时只能读码核对，证据里要写「读码、未执行」。
+仅在已订阅频道（含其讨论串）检查删除条件。只有同时满足才删：每个连结都 posted、讯息内连结数 ≤ 3 且全部被处理、讯息只有连结（`isOnlyMediaUrls`）、`message.deletable`。跑 `node --test test/media-progress.test.js`，核对只贴连结且成功会删，任一失败、夹文字、超过 3 条连结或跳过重复连结都不删。
 
 ## 证据格式（放提交说明或 raw/inbox）
 

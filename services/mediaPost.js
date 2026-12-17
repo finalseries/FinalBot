@@ -1,5 +1,6 @@
 const { MessageFlags } = require('discord.js');
-const { downloadMedia, findSupportedSite } = require('./media');
+const { downloadMedia, findSupportedSite, extractMediaUrls, isOnlyMediaUrls } = require('./media');
+const { postMediaBatch } = require('./mediaProgress');
 const { reportParse, withLogSite } = require('./adminApi');
 const { setBusyProbe } = require('./sites/chain');
 const { getFeature } = require('./botReport');
@@ -172,7 +173,7 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 async function postMediaForInteraction(interaction, urls) {
 	const maxBytes = getInteractionUploadLimitBytes(interaction);
 	const logContext = parseLogContext('command', interaction.guildId, interaction.user, interaction.member);
-	for (const [index, url] of urls.entries()) {
+	const post = async (url, index) => {
 		let status = '@original';
 		if (index === 0) {
 			await interaction.reply({ content: INITIAL_STATUS, flags: SUPPRESS_EMBEDS });
@@ -180,7 +181,7 @@ async function postMediaForInteraction(interaction, urls) {
 		else {
 			status = await interaction.followUp({ content: INITIAL_STATUS, flags: SUPPRESS_EMBEDS });
 		}
-		await postMedia({
+		return postMedia({
 			url,
 			maxBytes,
 			logContext,
@@ -190,12 +191,17 @@ async function postMediaForInteraction(interaction, urls) {
 					message: status,
 				}),
 		});
-	}
+	};
+	const alreadyProcessing = () => interaction.reply({
+		content: '⏳ 这条链接已在处理中，请稍候。',
+		flags: MessageFlags.Ephemeral,
+	});
+	return postMediaBatch(interaction.channelId, interaction.targetMessage, urls, post, alreadyProcessing);
 }
 
 // Used by auto-parse in subscribed channels: replies with INITIAL_STATUS (embeds already suppressed)
 // and edits the reply in place with the parsed media.
-async function postMediaForMessage(message, url, logContext) {
+async function replyWithMedia(message, url, logContext) {
 	try {
 		const status = await message.reply({
 			content: INITIAL_STATUS,
@@ -216,7 +222,33 @@ async function postMediaForMessage(message, url, logContext) {
 	}
 }
 
+function postMediaForMessage(message, urls, logContext) {
+	return postMediaBatch(message.channelId, message, Array.isArray(urls) ? urls : [urls], (url) =>
+		replyWithMedia(message, url, logContext),
+	);
+}
+
+async function autoParseMessage(message) {
+	const allUrls = extractMediaUrls(message.content);
+	const urls = allUrls.slice(0, 3);
+	if (!urls.length) return;
+	const logContext = parseLogContext('auto', message.guildId, message.author, message.member);
+	// Stay silent when busy rather than answering every link with a "try later".
+	if (isMediaQueueFull()) {
+		for (const url of urls) reportBusy(url, logContext);
+		return;
+	}
+
+	const allPosted = await postMediaForMessage(message, urls, logContext);
+	// Only delete when every link was posted and the message had nothing else in it.
+	const handledAll = allPosted && urls.length === allUrls.length;
+	if (handledAll && message.deletable && isOnlyMediaUrls(message.content)) {
+		await message.delete().catch((error) => console.warn('Failed to delete media link message:', error.message));
+	}
+}
+
 module.exports = {
+	autoParseMessage,
 	INITIAL_STATUS,
 	isMediaQueueFull,
 	getGuildUploadLimitBytes,
