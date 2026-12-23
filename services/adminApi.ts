@@ -249,32 +249,32 @@ function installConsoleCapture(source: string) {
 	onShutdown('flush', () => flushLogs().then(flushLogs));
 }
 
-// Movie state is authoritative in admin: unlike logs, failures must propagate.
+// The parts of admin the bot reads from and depends on: unlike logs, failures must propagate.
+// The error carries the HTTP status, when there was an answer.
 // timeoutMs: longer for calls admin forwards to slow third parties (Trakt pages, the Wikimedia queue).
-async function movieRequest(method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<Json> {
-	if (!enabled) throw new Error('Movie storage requires ADMIN_API_URL and ADMIN_API_TOKEN.');
-	const response = await fetch(ADMIN_API_URL + '/api/v1/bot/internal/movies' + path, {
-		method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
-		...(body === undefined ? {} : { body: JSON.stringify(body) }),
-		signal: AbortSignal.timeout(timeoutMs),
-	});
-	const result = await response.json().catch(() => null);
-	if (!response.ok || !result?.success) throw new Error(`Movie storage request failed (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-	return result.data;
+function createRequest(prefix: string, name: string, failed: string) {
+	return async (method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<Json> => {
+		if (!enabled) throw new Error(`${name} requires ADMIN_API_URL and ADMIN_API_TOKEN.`);
+		const response = await fetch(ADMIN_API_URL + '/api/v1/bot/internal' + prefix + path, {
+			method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
+			...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			signal: AbortSignal.timeout(timeoutMs),
+		});
+		const result = await response.json().catch(() => null);
+		if (!response.ok || !result?.success) {
+			const error: Error & { status?: number } = new Error(`${failed} (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
+			error.status = response.status;
+			throw error;
+		}
+		return result.data;
+	};
 }
 
+const movieRequest = createRequest('/movies', 'Movie storage', 'Movie storage request failed');
 // DotaHub's death-map DMs: admin finds the new ranked matches, the bot sends them.
-async function dotaRequest(method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<Json> {
-	if (!enabled) throw new Error('DotaHub requires ADMIN_API_URL and ADMIN_API_TOKEN.');
-	const response = await fetch(ADMIN_API_URL + '/api/v1/bot/internal/dota' + path, {
-		method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
-		...(body === undefined ? {} : { body: JSON.stringify(body) }),
-		signal: AbortSignal.timeout(timeoutMs),
-	});
-	const result = await response.json().catch(() => null);
-	if (!response.ok || !result?.success) throw new Error(`DotaHub request failed (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-	return result.data;
-}
+const dotaRequest = createRequest('/dota', 'DotaHub', 'DotaHub request failed');
+// Server statistics (services/stats/).
+const statsRequest = createRequest('/stats', 'Server statistics', 'Server statistics request failed');
 
 // AI calls through admin's gateway (Claude, Voyage): admin holds the keys and writes the AI call log.
 // Resolves to { status, body } — the provider's own status (null when unreachable) and answer.
@@ -294,6 +294,7 @@ const api = {
 	ADMIN_PROJECT,
 	movieRequest,
 	dotaRequest,
+	statsRequest,
 	aiGatewayRequest,
 	adminApiEnabled: enabled,
 	syncGroups,

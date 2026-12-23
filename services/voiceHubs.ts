@@ -16,6 +16,8 @@ type VoiceBasedChannel = import('discord.js').VoiceBasedChannel;
 // channel id -> guild id
 const hubs = new Map<string, string>();
 const rooms = new Map<string, string>();
+// room id -> the hub it was opened from
+const roomHubs = new Map<string, string>();
 const deleteTimers = new Map<string, NodeJS.Timeout>();
 
 function loadStore() {
@@ -23,6 +25,7 @@ function loadStore() {
 		const data = JSON.parse(fs.readFileSync(STORE_PATH, 'utf8'));
 		for (const [id, guildId] of Object.entries<string>(data.hubs ?? {})) hubs.set(id, guildId);
 		for (const [id, guildId] of Object.entries<string>(data.rooms ?? {})) rooms.set(id, guildId);
+		for (const [id, hubId] of Object.entries<string>(data.roomHubs ?? {})) roomHubs.set(id, hubId);
 	}
 	catch (error) {
 		if (error.code !== 'ENOENT') console.warn('[voice] Could not read the voice hub store:', error.message);
@@ -32,7 +35,7 @@ function loadStore() {
 function saveStore() {
 	try {
 		fs.mkdirSync(DATA_DIR, { recursive: true });
-		const data = { hubs: Object.fromEntries(hubs), rooms: Object.fromEntries(rooms) };
+		const data = { hubs: Object.fromEntries(hubs), rooms: Object.fromEntries(rooms), roomHubs: Object.fromEntries(roomHubs) };
 		// Write then rename, so a crash mid-write never leaves a half-written file.
 		const tempPath = `${STORE_PATH}.tmp`;
 		fs.writeFileSync(tempPath, JSON.stringify(data, null, '\t'));
@@ -52,6 +55,7 @@ function forget(channelId: string) {
 	cancelDelete(channelId);
 	const wasHub = hubs.delete(channelId);
 	const wasRoom = rooms.delete(channelId);
+	roomHubs.delete(channelId);
 	if (wasHub || wasRoom) saveStore();
 }
 
@@ -97,6 +101,7 @@ async function openRoomFor(member: import('discord.js').GuildMember, hub: VoiceB
 		parent: hub.parentId,
 	});
 	rooms.set(room.id, hub.guild.id);
+	roomHubs.set(room.id, hub.id);
 	saveStore();
 	console.log(`[voice] Opened room "${room.name}" from hub "${hub.name}"`);
 
@@ -164,10 +169,16 @@ function isHub(channelId: string) {
 	return hubs.has(channelId);
 }
 
+// Statistics count every room as its hub: the rooms themselves only live for a while.
+function hubOfRoom(channelId: string) {
+	return roomHubs.get(channelId);
+}
+
 const api = {
 	setupVoiceHubs,
 	createHub,
 	isHub,
+	hubOfRoom,
 };
 module.exports = api;
 export type Api = typeof api;

@@ -1,6 +1,6 @@
 # FinalBot
 
-个人用的 Discord bot（`index.ts`）和 LINE bot（`line.ts`），Node.js + discord.js 14。功能：资产查询（`/portfolio`，不主动发送）、链接解析（Discord 自动解析需在频道用 `/auto-parse on` 订阅；`services/media.ts` 与 `services/sites/`；设了 `LINKHUB_API_URL` / `LINKHUB_API_KEY` 时先问 LinkHub（`../LinkHub`，`services/sites/linkhub.ts`），失败才退回站内解析器）、动态语音频道、语音停留记录、电影推荐（`services/movies/`）、DotaHub 死亡地图私讯（`services/dota/notify.ts`：每分钟取 admin 的 `/internal/dota/notifications`，私讯这场天梯的死亡顺序，附网站 `/api/dotahub/deathmap` 画的图，送出或私讯关闭都回报 `/sent`）。用户说明在 `README.md`。
+个人用的 Discord bot（`index.ts`）和 LINE bot（`line.ts`），Node.js + discord.js 14。功能：资产查询（`/portfolio`，不主动发送）、链接解析（Discord 自动解析需在频道用 `/auto-parse on` 订阅；`services/media.ts` 与 `services/sites/`；设了 `LINKHUB_API_URL` / `LINKHUB_API_KEY` 时先问 LinkHub（`../LinkHub`，`services/sites/linkhub.ts`），失败才退回站内解析器）、动态语音频道、语音停留记录、服务器统计（`/stats`，`services/stats/`，资料与设置在 admin 的 `module_bot/guild_stats/`，每个服务器要先 `/stats-admin on`）、电影推荐（`services/movies/`）、DotaHub 死亡地图私讯（`services/dota/notify.ts`：每分钟取 admin 的 `/internal/dota/notifications`，私讯这场天梯的死亡顺序，附网站 `/api/dotahub/deathmap` 画的图，送出或私讯关闭都回报 `/sent`）。用户说明在 `README.md`。
 
 管理后台是另一个 repo：**yohaneowo-admin**（`../yohaneowo-admin`，FastAPI + Vue）。bot 把群组、日志、资产、语音记录、依赖清单上报给它，见下方「与 admin 对接」。
 

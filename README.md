@@ -42,6 +42,14 @@
   有人进入入口，bot 会在同一个分类开一个「<名字> 的频道」（不限人数，权限跟随分类）并把人移过去；这个频道没人后 10 秒自动删除。
   不需要入口时直接删除那个频道即可。入口和临时频道记在 `data/voice-hubs.json`，bot 重启后会继续管理，离线期间空掉的频道也会在启动后删除。
 
+- **服务器统计**（要接上 admin；每个服务器默认关闭，有「管理服务器」权限的人用 `/stats-admin on` 开启）：记录每个频道、每个人每小时的讯息数和语音时间，以及服务器的成员数、在线数。**只有数量，不存讯息内容**。
+  - `/stats server`、`user`、`channel`、`top`：总数、跟上一段时间比较、每日图表、排行，可选最近 1～365 天。非公开频道的名称不会出现在公开的排行里，它的统计只回给看得到那个频道的人。
+  - `/stats privacy`：不想留下个人统计的人自己开，过去的资料也会并入服务器总数，无法还原。
+  - `/stats-admin voice`、`ignore`：静音、拒听、独自一人、AFK 的语音时间要不要算（默认只排除 AFK），哪些频道不算；改了对过去的资料也生效。
+  - `/stats-admin counter`：建立用频道名称显示数字的频道（成员、在线、语音中、讯息数、语音时数），每 10 分钟更新；删除频道就取消。
+  - `/stats-admin role`：最近几天讯息或语音达标的人自动得到身分组，不再达标就收回（可设成不收回）。只收回 bot 自己发的；带管理权限的身分组不能用。每 30 分钟检查。
+  - `/stats-admin off` 停止记录，`delete` 删除全部资料。
+  - `/voice-hub` 开出来的临时频道算在入口频道头上；第一次开启时会把以前的语音停留记录算进来。
 - **回报 bot 问题**（设了 `FEEDBACK_WEBHOOK_URL` 和 `FEEDBACK_WEBHOOK_SECRET` 才开启）：bot 发出的结果有问题时（空影片、发错片、解析失败、没回应），任何人都可以右键那条讯息 →「应用 → 回报 bot 问题」，或按失败讯息下的「回报」按钮，或用 `/report <链接>`，选症状、写几句话、选填截图。bot 回一个只有你看得到的编号，并把报告整理成固定格式（含你写的话与截图链接），经签章 webhook 交给 OpenBot。这一期只负责收件。
 - **电影推荐**：先到 [yohaneowo.com/connect/discord](https://yohaneowo.com/connect/discord) 用 Discord 登录（已经用 Google 登录着的会直接把 Discord 关联上去），再授权 Trakt 帐号、选观影地区建立观影档案；然后在 Discord 用 `/movie subscribe` 开启每日推荐。另外 `/movie recommend` 随时可以随机推荐一部你没看过的电影（可选类型、年代、最长片长），每天 3 部（含「换一部」）；按「想看」会加进你的 Trakt 想看列表，按「看过了」会检查你有没有评分，没有就请你当场打分并写进 Trakt。每天早上 10 点（台湾时间）：
   1. 之前以「即将上映」推荐过、现在上映了的电影，加进今天的提醒；
@@ -70,9 +78,12 @@
 | Intent | 特权 | 何时需要 | 用途 |
 |---|---|---|---|
 | Guilds | 否 | 一直需要 | slash 命令、频道 |
-| Guild Voice States | 否 | 一直需要 | 知道谁在哪个语音频道（动态语音频道） |
+| Guild Voice States | 否 | 一直需要 | 知道谁在哪个语音频道（动态语音频道、服务器统计） |
 | **Message Content Intent** | ✅ | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 读取消息中的影片链接、磁力链接 |
 | Guild Messages / Direct Messages | 否 | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 接收群组与私信的消息事件 |
+| Guild Messages | 否 | 接上 admin 时 | 服务器统计：数讯息，读不到内容 |
+| **Server Members Intent** | ✅ | `STATS_MEMBERS_INTENT=true` | 服务器统计：加入与离开的人数 |
+| **Presence Intent** | ✅ | `STATS_PRESENCE_INTENT=true` | 服务器统计：闲置与勿扰人数、大家玩的游戏 |
 
 `/x` 和「解析链接」不需要任何特权 intent，自动解析只处理已订阅的服务器频道；磁力私信转交独立启用。
 
@@ -91,9 +102,10 @@
 | 阅读消息历史 | 回复（reply）原消息 |
 | 添加反应 | 可选：在耗时较长的解析期间显示 ⏳ |
 | 管理消息 | 可选：自动解析成功后删除原链接消息；没有这个权限时只是不删除 |
-| 管理频道 | 动态语音：建立入口和临时语音频道、删除空频道 |
+| 管理频道 | 动态语音：建立入口和临时语音频道、删除空频道；服务器统计：建立和更新计数频道 |
 | 连接 | 动态语音：把人移进频道时 bot 本身要能连接那个频道 |
 | 移动成员 | 动态语音：把进入入口的人移到新频道 |
+| 管理身份组 | 可选：服务器统计的活跃身分组；bot 的身份组要排在它们上面 |
 
 权限在服务器里设置，不需要回 Developer Portal。bot 已经在服务器里的话，直接修改它的身份组即可。
 
@@ -105,7 +117,7 @@
 https://discord.com/oauth2/authorize?client_id=<CLIENT_ID>&scope=bot+applications.commands&permissions=17951760
 ```
 
-`17951760` 包含上表全部权限。不需要删除原链接的话，用 `17943568`（不含管理消息）。
+`17951760` 包含上表除了「管理身份组」以外的权限；要用活跃身分组的话用 `286387216`。不需要删除原链接的话，用 `17943568`（不含管理消息）。
 bot 已经在服务器里的话，不用重新邀请，直接在它的身份组加上「管理频道」「连接」「移动成员」即可。
 
 ### 用户安装（在和朋友的私信里使用）
@@ -205,6 +217,7 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 | `CLOUDFLARE_TUNNEL_TOKEN` | NAS | `compose.nas.yaml` 里的 cloudflared 会用到 |
 | `ADMIN_API_URL` | | yohaneowo-admin 后端的网址，例如 `http://localhost:8001`；设了才会把所在的服务器、群组、活动时间、解析与运行日志、资产快照和语音停留记录（谁在哪个语音频道待了多久）上报给后台 |
 | `ADMIN_API_TOKEN` | | 跟 admin 的 `BOT_API_TOKEN` 填同一个值 |
+| `STATS_MEMBERS_INTENT` / `STATS_PRESENCE_INTENT` | | 设为 `true` 才记录加入／离开人数、状态与游戏。要先在 Developer Portal 打开对应的特权 intent，否则 bot 登录失败 |
 | `DOTA_SITE_URL` | | 仅用于 DotaHub 通知的死亡地图和比赛链接，例如 `https://dotahub.yohaneowo.com`。未设置或只含空白时沿用 `SITE_URL`（默认 `https://yohaneowo.com`） |
 | `MOVIE_AI_MODEL` | | 默认 `claude-sonnet-5-5`；想省钱可以改成 `claude-haiku-4-5-20251001`（判断较不稳定） |
 | `MOVIE_EMBEDDING_MODEL` | | 默认 `voyage-3.5` |
