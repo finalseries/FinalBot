@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { withFallbackChain } = require('../../services/sites/chain');
-const { fetchYouTube } = require('../../services/sites/youtube');
+const { withFallbackChain } = require('../../services/sites/chain.ts');
+const { fetchYouTube } = require('../../services/sites/youtube.ts');
 
 const chain = withFallbackChain(fetchYouTube, {
 	site: 'YouTube',

@@ -36,7 +36,7 @@
 
   X 的限制：年龄限制和锁帐号的贴文，嵌入接口不会给资料，只能靠 yt-dlp 尝试下载影片，通常也会失败。
 
-  支持的网站列在 `services/media.js` 的 `SUPPORTED_SITES`，每个网站在 `services/sites/` 里有自己的处理函数。
+  支持的网站列在 `services/media.ts` 的 `SUPPORTED_SITES`，每个网站在 `services/sites/` 里有自己的处理函数。
 
 - **动态语音频道**：管理员用 `/voice-hub` 建立一个限 1 人的入口语音频道（可用 `name:` 自定名称、`category:` 指定分类）。
   有人进入入口，bot 会在同一个分类开一个「<名字> 的频道」（不限人数，权限跟随分类）并把人移过去；这个频道没人后 10 秒自动删除。
@@ -126,9 +126,9 @@ bot 无法读取两个用户之间的私信，所以那里只能由你主动触�
 
 ## LINE
 
-`line.js` 是独立的进程，和 Discord bot 共用 `services/media.js`。在 bot 所在的群组，或和 bot 的一对一聊天里贴链接，bot 会回复一则文字（作者、内文、链接）和影片或图片。
+`line.ts` 是独立的进程，和 Discord bot 共用 `services/media.ts`。在 bot 所在的群组，或和 bot 的一对一聊天里贴链接，bot 会回复一则文字（作者、内文、链接）和影片或图片。
 
-LINE 不支持上传文件，只能由 LINE 从网址下载。所以 `line.js` 同时提供：
+LINE 不支持上传文件，只能由 LINE 从网址下载。所以 `line.ts` 同时提供：
 
 - `/webhook`：接收 LINE 推送的消息，会验证签名；
 - `/media/<随机ID>/…`：对外提供下载好的影片和图片，24 小时后自动删除。
@@ -184,7 +184,7 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 | `CLIENT_ID` | ✅ | Application ID，注册 slash 命令时使用 |
 | `GUILD_ID` | ✅ | slash 命令要注册到的服务器 |
 | `MEDIA_AUTO_DOWNLOAD` | | Discord 自动解析总开关；设为 `true` 后还要在频道用 `/auto-parse on` 订阅，需要 Message Content Intent |
-| `MAGNET_WEBHOOK_URL` / `MAGNET_WEBHOOK_SECRET` | | 两个都设了才开启磁力链接转交，只在**私信**生效：`services/magnetRelay.js` 里内置的白名单用户（可用 `MAGNET_USER_IDS`，Discord 用户 ID 逗号分隔，覆盖内置名单）私信 bot 磁力链接时，bot 会查标题和大小，回一张带「确认／取消」按钮的卡片；按确认后才用签章 webhook 把链接交给 OpenBot（由 OpenBot 的助手加进 PikPak）。其他人、服务器里的磁力链接一律忽略。bot 本身不持有 PikPak 帐密，也不删原消息。同一个磁力 30 分钟内只转交一次，卡片 10 分钟没按就过期。需要 Message Content Intent |
+| `MAGNET_WEBHOOK_URL` / `MAGNET_WEBHOOK_SECRET` | | 两个都设了才开启磁力链接转交，只在**私信**生效：`services/magnetRelay.ts` 里内置的白名单用户（可用 `MAGNET_USER_IDS`，Discord 用户 ID 逗号分隔，覆盖内置名单）私信 bot 磁力链接时，bot 会查标题和大小，回一张带「确认／取消」按钮的卡片；按确认后才用签章 webhook 把链接交给 OpenBot（由 OpenBot 的助手加进 PikPak）。其他人、服务器里的磁力链接一律忽略。bot 本身不持有 PikPak 帐密，也不删原消息。同一个磁力 30 分钟内只转交一次，卡片 10 分钟没按就过期。需要 Message Content Intent |
 | `FEEDBACK_WEBHOOK_URL` / `FEEDBACK_WEBHOOK_SECRET` | | 两个都设了才开启「回报 bot 问题」；网址是 OpenBot 接收回报的 webhook，密钥用来签章，格式与磁力转交相同 |
 | `FEEDBACK_DEDUPE_MINUTES` / `FEEDBACK_MAX_PER_USER_PER_DAY` / `FEEDBACK_RECENT_PARSE_DAYS` | | 同一条链接＋症状＋bot 版本合并的时间窗（默认 `1440` 分钟）、每人 24 小时最多开几张新单（默认 `3`）、`/report` 的链接要在几天内的解析记录里（默认 `7`） |
 | `FEEDBACK_MAX_SENT_PER_DAY` | | 全站 24 小时内最多送几张单去自动重现（默认 `10`）；超过的照样给编号，但只存档、不送 |

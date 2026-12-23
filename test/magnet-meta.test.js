@@ -1,7 +1,7 @@
 // Magnet title lookup: .torrent parsing and the cache fetch. No network: fetch is a fake.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { parseTorrent, fetchTorrentMeta, formatBytes } = require('../services/magnetMeta');
+const { parseTorrent, fetchTorrentMeta, formatBytes } = require('../services/magnetMeta.ts');
 const { makeTorrent } = require('./helpers-torrent');
 
 const MULTI = makeTorrent({

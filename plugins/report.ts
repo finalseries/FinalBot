@@ -1,16 +1,16 @@
-const { getFeature, BUTTON_ID, MODAL_PREFIX } = require('../services/botReport');
+const { getFeature, BUTTON_ID, MODAL_PREFIX }: import('../services/botReport.ts').Api = require('../services/botReport.ts');
 
 module.exports = {
 	id: 'report',
 	interactions: [
 		{
 			match: (interaction) => interaction.isButton() && interaction.customId === BUTTON_ID,
-			handle: (interaction) => getFeature().handleButton(interaction),
+			handle: (interaction) => getFeature().handleButton(interaction as import('discord.js').ButtonInteraction),
 			onError: (error: Error) => console.warn('[report] Report button failed:', error.message),
 		},
 		{
 			match: (interaction) => interaction.isModalSubmit() && interaction.customId.startsWith(MODAL_PREFIX),
-			handle: (interaction) => getFeature().handleModalSubmit(interaction),
+			handle: (interaction) => getFeature().handleModalSubmit(interaction as import('discord.js').ModalSubmitInteraction),
 			onError: (error: Error) => console.warn('[report] Report form failed:', error.message),
 		},
 	],

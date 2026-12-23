@@ -1,4 +1,4 @@
-// scripts/repro.js: the download-only reproduction tool. Everything runs against fake version trees and fake
+// scripts/repro.ts: the download-only reproduction tool. Everything runs against fake version trees and fake
 // fetches: no network, no yt-dlp, no Discord. The git and GitHub-archive paths need `git` / `tar` and are
 // skipped without them.
 const { test, beforeEach, afterEach } = require('node:test');
@@ -8,7 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { execFileSync, spawnSync } = require('node:child_process');
-const repro = require('../scripts/repro.js');
+const repro = require('../scripts/repro.ts');
 
 const {
 	main, parseArgs, validateUrl, extractContentId, buildChildEnv, collectRedactions, readBotEnviron, redact, sweepStale,
@@ -307,11 +307,11 @@ test('sweepStale: removes only old repro-XXXXXX directories', async () => {
 	assert.equal(await sweepStale(path.join(root, 'missing')), 0);
 });
 
-test('the scripts never load discord.js or index.js, never use doppler, never print the environment', () => {
-	for (const file of ['repro.js', 'repro-runner.js']) {
+test('the scripts never load discord.js or index.ts, never use doppler, never print the environment', () => {
+	for (const file of ['repro.js', 'repro.ts', 'repro-runner.ts']) {
 		const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', file), 'utf8');
 		assert.doesNotMatch(source, /require\(['"]discord\.js['"]\)/, file);
-		assert.doesNotMatch(source, /require\([^)]*index(\.js)?['"]\)/, file);
+		assert.doesNotMatch(source, /require\([^)]*index(\.[jt]s)?['"]\)/, file);
 		assert.doesNotMatch(source, /['"]doppler['"]|doppler run/i, file);
 		assert.doesNotMatch(source, /console\.[a-z]+\([^)]*process\.env\b/, file);
 		assert.doesNotMatch(source, /JSON\.stringify\(\s*(process\.)?env\b/, file);
@@ -356,7 +356,7 @@ test('runChild: a runner that never answers is stopped at the timeout together w
 
 // ---------------------------------------------------------------- whole runs against fake version trees
 
-// A stand-in for services/media.js of some old version: it logs like the real one, writes a file and
+// A stand-in for services/media.ts of some old version: it logs like the real one, writes a file and
 // deliberately prints the LinkHub key and the bot token (it must not be given the token, and the key
 // must not reach the output).
 const FAKE_MEDIA = `
@@ -524,7 +524,7 @@ test('a run that fails before measuring still prints a judge view with a fixed c
 	assert.equal(code, EXIT.SETUP);
 	assert.deepEqual([json.judge_view.measured, json.judge_view.error_code, json.judge_view.log_lines], [false, 'LOW_DISK', []]);
 	assert.equal(json.judge_view.requested_ref, 'current', 'the ref it was asked for, so the checker can match the run to its slot');
-	assert.deepEqual(require('../scripts/repro-view').validateJudgeView(json.judge_view), []);
+	assert.deepEqual(require('../scripts/repro-view.ts').validateJudgeView(json.judge_view), []);
 });
 
 test('without the LinkHub settings the run still happens and says so', async () => {

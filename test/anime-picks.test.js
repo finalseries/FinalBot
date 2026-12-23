@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const admin = require('../services/adminApi');
+const admin = require('../services/adminApi.ts');
 
 test('anime cards use the Trakt target saved by admin for each pick', async (t) => {
 	const targets = {
@@ -29,7 +29,7 @@ test('anime cards use the Trakt target saved by admin for each pick', async (t) 
 			trakt: targets[body.pick],
 		};
 	});
-	const { recommend, handleAnimePickInteraction } = require('../services/anime/picks');
+	const { recommend, handleAnimePickInteraction } = require('../services/anime/picks.ts');
 	// Advance the progress polling loop without connecting to Discord or admin.
 	t.mock.method(global, 'setTimeout', (callback) => setImmediate(callback));
 

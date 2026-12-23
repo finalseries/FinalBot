@@ -1,8 +1,8 @@
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const { MessageFlags } = require('discord.js');
-const media = require('../services/media');
-const admin = require('../services/adminApi');
+const media = require('../services/media.ts');
+const admin = require('../services/adminApi.ts');
 
 const downloads = [];
 const reports = [];
@@ -14,9 +14,9 @@ mock.method(media, 'downloadMedia', (url) => {
 mock.method(admin, 'reportParse', (entry) => reports.push(entry));
 mock.method(admin, 'withLogSite', (site, fn) => fn());
 
-const { autoParseMessage } = require('../services/mediaPost');
-const slash = require('../commands/utility/x');
-const menu = require('../commands/utility/parse-link');
+const { autoParseMessage } = require('../services/mediaPost.ts');
+const slash = require('../commands/utility/x.ts');
+const menu = require('../commands/utility/parse-link.ts');
 
 const video = 'https://vt.tiktok.com/Example/';
 const tracked = 'https://vt.tiktok.com/Example?utm_source=share';

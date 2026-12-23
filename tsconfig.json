@@ -1,16 +1,18 @@
 {
 	"compilerOptions": {
 		"strict": true,
+		"useUnknownInCatchVariables": false,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
 		"noEmit": true,
-		"target": "ES2022",
+		"target": "ES2023",
 		"module": "nodenext",
 		"moduleResolution": "nodenext",
 		"erasableSyntaxOnly": true,
 		"verbatimModuleSyntax": true,
 		"esModuleInterop": true,
-		"skipLibCheck": true
+		"skipLibCheck": true,
+		"allowImportingTsExtensions": true
 	},
-	"include": ["host/**/*.ts", "plugins/**/*.ts"]
+	"include": ["*.ts", "commands/**/*.ts", "host/**/*.ts", "plugins/**/*.ts", "scripts/**/*.ts", "services/**/*.ts"]
 }

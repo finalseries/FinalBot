@@ -1,4 +1,4 @@
-// postMedia (services/mediaPost.js) around the retry ladder. media.js and adminApi.js are replaced
+// postMedia (services/mediaPost.ts) around the retry ladder. media.ts and adminApi.ts are replaced
 // by fakes, so nothing touches the network, Discord or the admin.
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,8 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const mediaPath = require.resolve('../services/media');
-const adminPath = require.resolve('../services/adminApi');
+const mediaPath = require.resolve('../services/media.ts');
+const adminPath = require.resolve('../services/adminApi.ts');
 const reports = [];
 const fakeMedia = {
 	impl: async () => {
@@ -24,9 +24,9 @@ require.cache[adminPath] = {
 	exports: { reportParse: (entry) => reports.push(entry), withLogSite: (site, fn) => fn() },
 };
 
-const { postMedia } = require('../services/mediaPost');
-const { createFallbackChain, createRepairState } = require('../services/sites/chain');
-const { EmptyFileError } = require('../services/sites/video');
+const { postMedia } = require('../services/mediaPost.ts');
+const { createFallbackChain, createRepairState } = require('../services/sites/chain.ts');
+const { EmptyFileError } = require('../services/sites/video.ts');
 
 const URL_A = 'https://www.youtube.com/shorts/AAAAAAAAAAA';
 let dir;
@@ -117,7 +117,7 @@ function ladder(counter) {
 			},
 		],
 		// The files above are not real videos, so ffprobe is replaced; isBusy stays at its default:
-		// the probe that mediaPost.js installed.
+		// the probe that mediaPost.ts installed.
 		probe: async () => ({ duration: 2, codec: 'h264' }),
 	});
 }

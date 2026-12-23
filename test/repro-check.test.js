@@ -1,4 +1,4 @@
-// scripts/repro-check.js: the read-only check of a bot.repro_result event. Every rule is tested with a real
+// scripts/repro-check.ts: the read-only check of a bot.repro_result event. Every rule is tested with a real
 // Ed25519 key pair made here, against an event signed the way the reproduction service signs it.
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,8 +6,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { check, canonicalize, parsePublicKey, main, EXIT } = require('../scripts/repro-check');
-const { buildJudgeView } = require('../scripts/repro-view');
+const { check, canonicalize, parsePublicKey, main, EXIT } = require('../scripts/repro-check.ts');
+const { buildJudgeView } = require('../scripts/repro-view.ts');
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync('ed25519');
 const PEM = publicKey.export({ type: 'spki', format: 'pem' });

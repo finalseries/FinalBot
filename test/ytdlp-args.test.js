@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { buildYtDlpArgs, buildAltFormatSelector } = require('../services/sites/video');
+const { buildYtDlpArgs, buildAltFormatSelector } = require('../services/sites/video.ts');
 
 const MAX = 9_800_000;
 const DIR = path.join('tmp', 'rung-1');

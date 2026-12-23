@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { fitVideoToLimit, EmptyFileError, MIN_VIDEO_BYTES } = require('../services/sites/video');
-const { UserFacingError } = require('../services/sites/errors');
+const { fitVideoToLimit, EmptyFileError, MIN_VIDEO_BYTES } = require('../services/sites/video.ts');
+const { UserFacingError } = require('../services/sites/errors.ts');
 
 const LIMIT = 10 * 1000 * 1000;
 let dir;

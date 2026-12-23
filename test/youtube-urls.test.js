@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { extractMediaUrls, findSupportedSite, isOnlyMediaUrls } = require('../services/media');
+const { extractMediaUrls, findSupportedSite, isOnlyMediaUrls } = require('../services/media.ts');
 
 const VIDEO_ID = 'dQw4w9WgXcQ';
 

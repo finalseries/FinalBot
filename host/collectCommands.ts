@@ -11,7 +11,7 @@ function collectCommands() {
 	const foldersPath = path.join(__dirname, '..', 'commands');
 	for (const folder of fs.readdirSync(foldersPath)) {
 		const commandsPath = path.join(foldersPath, folder);
-		const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith('.js'));
+		const commandFiles = fs.readdirSync(commandsPath).filter((file) => file.endsWith('.ts'));
 		for (const file of commandFiles) {
 			const filePath = path.join(commandsPath, file);
 			const command = require(filePath);
@@ -28,4 +28,6 @@ function collectCommands() {
 	return { commands: [...commands.values()], host };
 }
 
-module.exports = { collectCommands, host };
+const api = { collectCommands, host };
+module.exports = api;
+export type Api = typeof api;

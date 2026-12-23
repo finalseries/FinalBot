@@ -1,4 +1,4 @@
-// "Report a bot problem" (services/botReport.js + botReportStore.js). Discord interactions are fakes, the
+// "Report a bot problem" (services/botReport.ts + botReportStore.ts). Discord interactions are fakes, the
 // webhook is a fake fetch or a recording function: nothing here touches Discord, the network or the real data dir.
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -6,9 +6,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createFeature, loadConfig, deliveryIdFor, buildPayload, canonicalUrl, normalizeScreenshots, botVersion, SYMPTOMS, EVENT_TYPE, USER_NOTE_NOTICE } = require('../services/botReport');
-const { createStore, FILE_NAME, DAY_MS } = require('../services/botReportStore');
-const { postSigned } = require('../services/openbotWebhook');
+const { createFeature, loadConfig, deliveryIdFor, buildPayload, canonicalUrl, normalizeScreenshots, botVersion, SYMPTOMS, EVENT_TYPE, USER_NOTE_NOTICE } = require('../services/botReport.ts');
+const { createStore, FILE_NAME, DAY_MS } = require('../services/botReportStore.ts');
+const { postSigned } = require('../services/openbotWebhook.ts');
 
 // Computed here with Node's crypto, not with the module under test, so a wrong signer cannot agree with itself.
 const expectedSignature = (secret, timestamp, deliveryId, body) => `sha256=${crypto.createHmac('sha256', secret).update(`${timestamp}.${deliveryId}.${body}`).digest('hex')}`;

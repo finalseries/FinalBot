@@ -1,5 +1,5 @@
-// postMedia (services/mediaPost.js) and the "report a bot problem" feature: the result the bot posts is
-// remembered, and a failure message gets the 回报 button. media.js and adminApi.js are fakes.
+// postMedia (services/mediaPost.ts) and the "report a bot problem" feature: the result the bot posts is
+// remembered, and a failure message gets the 回报 button. media.ts and adminApi.ts are fakes.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -15,8 +15,8 @@ const { test, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const { MessageFlags } = require('discord.js');
 
-const mediaPath = require.resolve('../services/media');
-const adminPath = require.resolve('../services/adminApi');
+const mediaPath = require.resolve('../services/media.ts');
+const adminPath = require.resolve('../services/adminApi.ts');
 const reports = [];
 const fakeMedia = {
 	impl: async () => {
@@ -33,9 +33,9 @@ require.cache[adminPath] = {
 	exports: { reportParse: (entry) => reports.push(entry), withLogSite: (site, fn) => fn() },
 };
 
-const { postMedia } = require('../services/mediaPost');
-const { getFeature, resetFeatureForTests } = require('../services/botReport');
-const { EmptyFileError } = require('../services/sites/video');
+const { postMedia } = require('../services/mediaPost.ts');
+const { getFeature, resetFeatureForTests } = require('../services/botReport.ts');
+const { EmptyFileError } = require('../services/sites/video.ts');
 
 const URL_A = 'https://www.youtube.com/shorts/HPawwstzIU0';
 const URL_FB = 'https://www.facebook.com/reel/123456789';
@@ -154,7 +154,7 @@ test('with the feature off the failure message is the plain text it always was, 
 // Stable #3 (2026-11-21): a 263-second video asked for with /x could not be compressed under 9.8 MB; the answer
 // said to watch it on the site but did not show the link, and with /x there is no message of the person's either.
 test('a video too long to compress, asked for with /x: the answer shows the link, then the reason', async () => {
-	const { UserFacingError } = require('../services/sites/errors');
+	const { UserFacingError } = require('../services/sites/errors.ts');
 	fakeMedia.impl = async () => {
 		throw Object.assign(new UserFacingError('影片太长，压缩后会太糊，建议直接到 Facebook 观看'), { code: 'VIDEO_TOO_LONG' });
 	};
@@ -197,7 +197,7 @@ test('a failure message can be reported later even without a record: its first l
 	};
 	const { updates, promise } = run();
 	await promise;
-	const { CAPTION_LINK_FOR_TESTS } = require('../services/botReport');
+	const { CAPTION_LINK_FOR_TESTS } = require('../services/botReport.ts');
 	assert.equal(CAPTION_LINK_FOR_TESTS.exec(updates.at(-1).content.split('\n')[0])?.[1], URL_A);
 });
 

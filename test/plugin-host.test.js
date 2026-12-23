@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 const { createHost } = require('../host/createHost.ts');
 const { collectCommands, host } = require('../host/collectCommands.ts');
-const { getFeature } = require('../services/botReport');
+const { getFeature } = require('../services/botReport.ts');
 
 const baseline = {
 	'anime global': 'd69703e521e2a8912437b7985179c71792338d1083650183d087c5c30d0f1a02',

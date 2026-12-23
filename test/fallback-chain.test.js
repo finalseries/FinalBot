@@ -1,4 +1,4 @@
-// The retry ladder of chain.js, with fake rungs (no network, no yt-dlp, no ffmpeg).
+// The retry ladder of chain.ts, with fake rungs (no network, no yt-dlp, no ffmpeg).
 const { test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,11 +8,11 @@ const {
 	createFallbackChain,
 	createRepairState,
 	normalizeUrlKey,
-} = require('../services/sites/chain');
-const { currentSignal } = require('../services/sites/deadline');
+} = require('../services/sites/chain.ts');
+const { currentSignal } = require('../services/sites/deadline.ts');
 const { spawnSync } = require('node:child_process');
-const { EmptyFileError, probeVideo } = require('../services/sites/video');
-const { UserFacingError } = require('../services/sites/errors');
+const { EmptyFileError, probeVideo } = require('../services/sites/video.ts');
+const { UserFacingError } = require('../services/sites/errors.ts');
 
 const URL_A = 'https://www.youtube.com/shorts/AAAAAAAAAAA';
 const URL_B = 'https://www.youtube.com/shorts/BBBBBBBBBBB';

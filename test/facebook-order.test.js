@@ -5,9 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { buildRungs, createFallbackChain, createRepairState } = require('../services/sites/chain');
-const { EmptyFileError } = require('../services/sites/video');
-const { UserFacingError } = require('../services/sites/errors');
+const { buildRungs, createFallbackChain, createRepairState } = require('../services/sites/chain.ts');
+const { EmptyFileError } = require('../services/sites/video.ts');
+const { UserFacingError } = require('../services/sites/errors.ts');
 
 const URL_FB = 'https://www.facebook.com/reel/858979257261500/';
 const MAX = 10 * 1000 * 1000;
@@ -145,7 +145,7 @@ test('without LinkHub configured the order is local video, then preview', async 
 });
 
 test('only Facebook is configured with a first rung', () => {
-	const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'media.js'), 'utf8');
+	const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'media.ts'), 'utf8');
 	assert.equal(source.match(/first:/g).length, 1);
 	assert.match(source, /fetchFacebookPreview, \{ site: 'Facebook', first: fetchFacebookVideo \}/);
 });

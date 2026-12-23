@@ -13,7 +13,7 @@ const {
 	sendWebhook,
 	handleMagnetMessage,
 	handleMagnetButton,
-} = require('../services/magnetRelay');
+} = require('../services/magnetRelay.ts');
 const { makeTorrent } = require('./helpers-torrent');
 
 const HEX = '897ab67a6ef93e3f71950bf34b9a0d1747338f6a';

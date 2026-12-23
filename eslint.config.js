@@ -3,7 +3,7 @@ const js = require('@eslint/js');
 module.exports = [
 	js.configs.recommended,
 	{
-		files: ['host/**/*.ts', 'plugins/**/*.ts'],
+		files: ['**/*.ts'],
 		languageOptions: {
 			parser: require('@typescript-eslint/parser'),
 		},

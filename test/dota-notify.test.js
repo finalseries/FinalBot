@@ -24,7 +24,7 @@ for (const [label, override, base] of [
 ]) {
 	test(`DotaHub notification URLs with DOTA_SITE_URL ${label}`, async (t) => {
 		const env = process.env;
-		const path = require.resolve('../services/dota/notify');
+		const path = require.resolve('../services/dota/notify.ts');
 		t.after(() => {
 			process.env = env;
 			delete require.cache[path];
@@ -41,7 +41,7 @@ for (const [label, override, base] of [
 			mapUrl = url;
 			return new Response('map', { headers: { 'Content-Type': 'image/png' } });
 		});
-		const { buildMessage } = require('../services/dota/notify');
+		const { buildMessage } = require('../services/dota/notify.ts');
 		const { embeds, files } = await buildMessage(match);
 		const matchUrl = embeds[0].toJSON().url;
 		assert.equal(files.length, 1);

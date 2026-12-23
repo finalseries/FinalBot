@@ -8,8 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { fetchViaLinkHub } = require('../services/sites/linkhub');
-const { runWithSignal } = require('../services/sites/deadline');
+const { fetchViaLinkHub } = require('../services/sites/linkhub.ts');
+const { runWithSignal } = require('../services/sites/deadline.ts');
 
 let dir;
 let routes;

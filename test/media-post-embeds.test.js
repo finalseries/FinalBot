@@ -4,9 +4,9 @@ const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { MessageFlags, MessagePayload } = require('discord.js');
 
-const realMedia = require('../services/media');
-const mediaPath = require.resolve('../services/media');
-const adminPath = require.resolve('../services/adminApi');
+const realMedia = require('../services/media.ts');
+const mediaPath = require.resolve('../services/media.ts');
+const adminPath = require.resolve('../services/adminApi.ts');
 
 const fakeMedia = {
 	...realMedia,
@@ -29,10 +29,10 @@ const {
 	postMedia,
 	postMediaForInteraction,
 	postMediaForMessage,
-} = require('../services/mediaPost');
-const xCommand = require('../commands/utility/x');
-const parseLinkCommand = require('../commands/utility/parse-link');
-const { CAPTION_LINK_FOR_TESTS } = require('../services/botReport');
+} = require('../services/mediaPost.ts');
+const xCommand = require('../commands/utility/x.ts');
+const parseLinkCommand = require('../commands/utility/parse-link.ts');
+const { CAPTION_LINK_FOR_TESTS } = require('../services/botReport.ts');
 
 const X_ISSUE_URL = 'https://x.com/samuelzxis/status/2129999904374206959/video/1?a=tm8HQfFPspokUq_vPmA&s=46';
 const THREADS_URL = 'https://www.threads.com/@example/post/C1234567890';

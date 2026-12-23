@@ -4,8 +4,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { fitVideoToLimit } = require('../../services/sites/video');
-const { runWithSignal } = require('../../services/sites/deadline');
+const { fitVideoToLimit } = require('../../services/sites/video.ts');
+const { runWithSignal } = require('../../services/sites/deadline.ts');
 
 const LIMIT = 12_000_000;
 

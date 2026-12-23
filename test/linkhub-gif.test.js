@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pickVideoFormat, downloadItem, fetchViaLinkHub } = require('../services/sites/linkhub');
+const { pickVideoFormat, downloadItem, fetchViaLinkHub } = require('../services/sites/linkhub.ts');
 
 const GIF_BYTES = Buffer.from('GIF89a-fake-animation');
 const MP4_BYTES = Buffer.from('fake-mp4-bytes');

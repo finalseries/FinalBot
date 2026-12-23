@@ -8,8 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { downloadItem, fetchViaLinkHub, pickVideoFormat } = require('../services/sites/linkhub');
-const { createFallbackChain, createRepairState } = require('../services/sites/chain');
+const { downloadItem, fetchViaLinkHub, pickVideoFormat } = require('../services/sites/linkhub.ts');
+const { createFallbackChain, createRepairState } = require('../services/sites/chain.ts');
 
 const FB_URL = 'https://www.facebook.com/share/r/19xsPYpwC5/';
 let dir;

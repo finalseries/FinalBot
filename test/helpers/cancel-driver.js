@@ -3,8 +3,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { fetchVideo } = require('../../services/sites/video');
-const { runWithSignal } = require('../../services/sites/deadline');
+const { fetchVideo } = require('../../services/sites/video.ts');
+const { runWithSignal } = require('../../services/sites/deadline.ts');
 
 (async () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cancel-driver-'));

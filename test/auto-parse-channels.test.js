@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { ChannelType, MessageFlags, PermissionFlagsBits } = require('discord.js');
-const { createChannelStore, shouldAutoParse } = require('../services/autoParseChannels');
-const command = require('../commands/utility/auto-parse');
+const { createChannelStore, shouldAutoParse } = require('../services/autoParseChannels.ts');
+const command = require('../commands/utility/auto-parse.ts');
 
 let dir, store;
 const open = (options) => createChannelStore({ dir, ...options });
