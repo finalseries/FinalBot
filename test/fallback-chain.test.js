@@ -211,10 +211,13 @@ function hangingRung(name, onAbort = () => undefined) {
 	return rung(name, () => new Promise((resolve, reject) => {
 		const signal = currentSignal();
 		assert.ok(signal, 'the rung runs with a budget signal');
-		signal.addEventListener('abort', () => {
+		const stop = () => {
 			onAbort();
 			reject(signal.reason);
-		});
+		};
+		// On a busy machine the budget may already be spent; the event doesn't come again then.
+		if (signal.aborted) stop();
+		else signal.addEventListener('abort', stop);
 	}));
 }
 
@@ -271,7 +274,7 @@ test('a timeout after an empty file is reported as a timeout and is not held aga
 	const chain = chainOf([empty, hangingRung('local')], {
 		state,
 		now: Date.now,
-		totalMs: 60,
+		totalMs: 500,
 		minRemainingMs: 0,
 	});
 	await assert.rejects(chain(URL_A, dir, MAX), (error) => error.code === 'MEDIA_TIMEOUT');
@@ -473,9 +476,10 @@ test('a file check that hangs is cancelled by the budget: a timeout, no success,
 	const stuckProbe = () => new Promise((resolve, reject) => {
 		const signal = currentSignal();
 		sawSignal = Boolean(signal);
-		signal.addEventListener('abort', () => reject(signal.reason));
+		if (signal.aborted) reject(signal.reason);
+		else signal.addEventListener('abort', () => reject(signal.reason));
 	});
-	const chain = chainOf([rung('local', good)], { state, now: Date.now, totalMs: 50, probe: stuckProbe });
+	const chain = chainOf([rung('local', good)], { state, now: Date.now, totalMs: 500, probe: stuckProbe });
 	await assert.rejects(chain(URL_A, dir, MAX), (error) => error.code === 'MEDIA_TIMEOUT');
 	assert.equal(sawSignal, true, 'the file check runs under the budget signal');
 	assert.equal(state.consecutiveFailures('YouTube'), 0);
