@@ -7,18 +7,36 @@
 ## 工作约定
 
 - 用中文回复。代码注释用英文，风格跟周围一致。
+- 超过 3 步的任务，在工作树根目录维护已忽略的 `TASKS.md`，随进度记录已完成的步骤、验证证据和下一步，方便中断后接续。
+- 每次 commit、rebase、cherry-pick 都指定 noreply 身份 `74855079+yohaneowo@users.noreply.github.com`，推送前用 `git log origin/develop..HEAD --format="%h %ae %ce"` 核对作者和提交者邮箱。
 - 这是**给别人用的开源 repo**（AGPL-3.0-only）。新功能要让只有一个 bot token 的人也能用：设置写进 `.env.example` 和 README 的环境变量表，没填就关闭功能、不注册指令（`enabled?()`），不要写死作者的网址、帐号或私人后台；开关状态列在 `services/features.ts`。文档、注释、commit 讯息不写个人资讯或金钥。复制第三方程式码或加入素材前，先确认它的授权与 AGPL-3.0 相容（MIT、BSD、ISC、Apache-2.0 可以）。
 - 代码风格以 ESLint 为准（tab 缩进、`brace-style: stroustrup`），改完跑 `npx eslint .`。Prettier 跟 ESLint 冲突时听 ESLint。
 - 源码是 TypeScript，Node 直接执行（只去掉类型，没有编译步骤，需 Node 22.18+），仍用 CommonJS：`const { a }: import('./x.ts').Api = require('./x.ts')`，路径要写 `.ts`；模块结尾 `const api = { … }; module.exports = api; export type Api = typeof api;`。不能用 enum、namespace、构造函数参数属性。共用类型在 `services/types.ts`、`services/movies/types.ts`；外部服务回传的 JSON 用 `Json`（= any）。改完跑 `npx tsc --noEmit`。`index.js`、`line.js`、`scripts/repro.js`、`scripts/repro-check.js` 只是启动入口（容器、NAS compose 和主机重现工具写死了这些命令），不要删、不要把逻辑写进去。测试仍是 `.js`。
-- 用户用 SourceTree 管 git。做事分界（2026-11-17 起；2026-11-22 确认 Claude Code 与任何 agent 直接在 repo 里工作也适用）：可撤回的事先做完再报告；本地 commit、push `develop`、上线 dev 不用问。仍要先问用户：合并或上线到 `main` 与正式站（下一条的修复类常设例外除外）、git push 到 `main`、花钱、对外发文、删档、动 Cloudflare／DNS、改线上 key／额度；合进 `main` 要用户在 dev 看过并明说「合并／上线／发布」。完成要附验证证据，并写清怎么回退；仍要过部署闸门（一次一个建置、可用内存够、避开 02:00–03:45、看队列；正式站一次只部署一个 app：admin → site → bot）。commit 讯息用中文摘要，结尾加 `Co-Authored-By`。
-- 分支：`develop` 是测试版（测试 bot），`main` 是稳定版。发布稳定版 = 把 `develop` 快进合并到 `main`；没有老板确认不要合并进 `main`。**常设例外（老板 2026-11-19）**：「反馈→重现→修复」流程里的 bot 修复，若 ① 已重现成功并留有证据（字节数、秒数、版本）、② 维护员_Tess 独立复核通过，上线稳定版不必再问老板；上线前通知秘书或 King（通知不是批准），部署闸门照旧。不适用：新功能（含反馈收件功能本身）、还没重现的防护性修改（仍要老板逐次点头）、别的项目。
+- **合并权限**。只有主人对当前分支明确单次授权后，才可用 `ship-dev` 合入 `develop` 并上线 dev，禁止直接推送绕过授权。绝不自动合并 main。
+- 用户用 SourceTree 管 git。做事分界（2026-11-17 起；2026-11-22 确认 Claude Code 与任何 agent 直接在 repo 里工作也适用）：可撤回的事先做完再报告；本地 commit、推送工作分支不用问。仍要先问用户：合并或上线到 `main` 与正式站（下一条的修复类常设例外除外）、git push 到 `main`、花钱、对外发文、删档、动 Cloudflare／DNS、改线上 key／额度；合进 `main` 要用户在 dev 看过并明说「合并／上线／发布」。完成要附验证证据，并写清怎么回退；仍要过部署闸门（一次一个建置、可用内存够、避开 02:00–03:45、看队列；正式站一次只部署一个 app：admin → site → bot）。commit 讯息用中文摘要，结尾加 `Co-Authored-By`。
+- 分支：`develop` 是测试版（测试 bot），`main` 是稳定版。发布稳定版 = 把 `develop` 快进合并到 `main`；没有老板确认不要合并进 `main`。**常设例外（老板 2026-11-19）**：「反馈→重现→修复」流程里的 bot 修复，若 ① 已重现成功并留有证据（字节数、秒数、版本）、② 维护员_Tess 独立复核通过，上线稳定版不必再问老板（只适用于上线，不授权自动合并）；上线前通知秘书或 King（通知不是批准），部署闸门照旧。不适用：新功能（含反馈收件功能本身）、还没重现的防护性修改（仍要老板逐次点头）、别的项目。
 - `node_modules` 有一部分还被 git 追踪（历史遗留），**永远不要 stage `node_modules/.package-lock.json`**；也尽量不要装新套件，能用 `fetch` 直接调 API 就不加 SDK。
 - 密钥在 Doppler（项目 `finalbot`：`dev` = 本机测试，`stg` = Coolify 测试版，`prd` = 稳定版；`dev` 和 `stg` 共用测试 bot，不要同时启动），作者这边不用 `.env` 文件（别人自己架设用 `.env`，由 `services/env.ts` 读取）；npm 脚本经过 `scripts/run.ts`：没有 `.env` 时才用 `doppler run`。不要印出值（`doppler secrets` 会印出，用 `--only-names`）。要确认某个变量有没有设，只看「有没有值」。新电脑先 `doppler login`，再在本目录 `doppler setup`。Git Bash 里执行 `doppler` 要加 `env -u PWD`（它会读 Unix 格式的 `PWD`，找不到登录状态）。`config.json` 只有 clientId / guildId。
 - `data/`（动态语音、电影推荐、向量缓存）是 gitignore 的执行资料；Docker 里由 `bot-data` volume 保存。
 
 ## 验证
 
+本机先按改动范围窄测。用 `npx prettier --check <变更文件>` 检查格式，`npx eslint <变更的 JS/TS 文件>` 检查代码，`npm run typecheck` 跑 `tsc --noEmit`，用 `node --test test/api.test.js` 等指定受影响的测试。改动 `web/` 或 `services/web/` 时加跑 `npm run web:smoke`。
+
 改完要交证据（`npm run check` = ESLint + 类型检查 + 测试、按改动范围追加的检查、不碰 `prd`、不另开第二个 bot）：见 `docs/verification.md`。
+
+## 公开库 PR 审查（`babysit-pr`）
+
+`finalseries/FinalBot` 是公开库。完整 CI 交给 GitHub Actions 免费云端（`.github/workflows/ci.yml`），**禁止接入 MSI 或其他自架 Runner**。
+
+1. 向 `develop` 开 PR，选与开发模型不同厂商的审查模型，只贴一个标签（`review:opus`、`review:neon`、`review:astra` 或 `review:hydrogen`）。贴标后及每次重推后，在本机 PowerShell 执行一次：
+
+    ```powershell
+    bun run "$env:USERPROFILE\Documents\ai-pr-reviewer\src\cli.ts" --repo finalseries/FinalBot --pr <编号>
+    ```
+
+2. 核对当前 head SHA 的审查留言和 `AI PR Review` 状态。修复有效问题并重审，直到 0 blocker 且绿灯，不设总轮数上限。同一问题连续两次退回且无进展、需要产品决策或审查流程报错时，立即停手并回报 PR、SHA、轮次和证据。
+3. **禁止大上下文轮询**。只剩云端 CI 时，确认已触发就回报 PR 链接与当前状态并结束，交给协调者用 `watch-pr` 接手。绿灯不代表获准合并。
 
 ## 链接解析的退回与重试
 
@@ -26,13 +44,13 @@
 
 ## 常用指令
 
-| 指令 | 用途 |
-|---|---|
-| `npm run check` | 依次跑 `lint`、`typecheck`、`test`；push 前跑一次。GitHub Actions（`.github/workflows/`）每次 push 会在 Linux 上再跑一遍，并检查镜像能启动、有没有带进密钥；**Coolify 不等 CI**，部署后要看 CI 是不是绿的 |
-| `npm run dev` | 用 Doppler `dev` 配置同时启动 Discord bot、LINE bot、XHS-Downloader 和 Cloudflare tunnel |
-| `npm run dev:web` | 建置并在本机开统计网页（`http://localhost:8788`，Doppler `dev`）。改页面时另开一个终端跑 `npm --prefix web run dev`（`http://localhost:5178`，改了马上更新；登录仍从 8788 进）。`web/` 有自己的 `package.json`，第一次先 `npm --prefix web ci`；`npm run build:web` 包含类型检查 |
-| `npm run deploy:dev` / `npm run deploy` | 手动注册 slash 指令（测试 / 稳定）。bot 启动时会自动注册有变的定义，平常不用跑 |
-| `npm run docker:dev` / `npm run docker:release` | 用 buildx 构建并推 `:dev` / `:latest` 到 Docker Hub（`scripts/docker-publish.ts`）|
+| 指令                                            | 用途                                                                                                                                                                                                                                                                             |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                                 | 依次跑 `lint`、`typecheck`、`test`；push 前跑一次。GitHub Actions 在 push 和 PR 时会在 Linux 上重跑，并检查网页与镜像启动，注意别把密钥带进镜像；**Coolify 不等 CI**，部署后要看 CI 是不是绿的                                                                                   |
+| `npm run dev`                                   | 用 Doppler `dev` 配置同时启动 Discord bot、LINE bot、XHS-Downloader 和 Cloudflare tunnel                                                                                                                                                                                         |
+| `npm run dev:web`                               | 建置并在本机开统计网页（`http://localhost:8788`，Doppler `dev`）。改页面时另开一个终端跑 `npm --prefix web run dev`（`http://localhost:5178`，改了马上更新；登录仍从 8788 进）。`web/` 有自己的 `package.json`，第一次先 `npm --prefix web ci`；`npm run build:web` 包含类型检查 |
+| `npm run deploy:dev` / `npm run deploy`         | 手动注册 slash 指令（测试 / 稳定）。bot 启动时会自动注册有变的定义，平常不用跑                                                                                                                                                                                                   |
+| `npm run docker:dev` / `npm run docker:release` | 用 buildx 构建并推 `:dev` / `:latest` 到 Docker Hub（`scripts/docker-publish.ts`）                                                                                                                                                                                               |
 
 改了程序要提醒用户重启 `npm run dev`（改了指令定义也一样，启动时会自动注册）。测试时不要用正在运行的 bot token 另开一个实例。
 
