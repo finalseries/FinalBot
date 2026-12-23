@@ -38,7 +38,7 @@
 
 ## 验证命令
 
-每次改动都跑：`npm test` → `tests 289`、`fail 0`（本机 `pass 284`、`skipped 5`，跳过的是要 Linux 的 `test/ytdlp-stub.test.js`）；`npx eslint .` → 没有输出、exit 0。
+每次改动都跑：`npm test` → `tests 318`、`fail 0`（本机 `pass 313`、`skipped 5`，跳过的是要 Linux 的 `test/ytdlp-stub.test.js`）；`npm run lint` 与 `npm run typecheck` → 没有错误、exit 0。
 
 ```bash
 # V1 指令清单 → 12 行：anime、auto-parse、movie、owner、解析链接、回报 bot 问题、report、voice-hub、x 是 global；ping、portfolio、user 是 guild

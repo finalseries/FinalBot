@@ -17,8 +17,8 @@
 
 | 项目            | 结果                                                                                                                                                                                                                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 单元测试        | `npm test`（= `node --test "test/*.test.js"`）。2026-11-17 共 97 项：本机（Windows）92 通过、5 项跳过，dev 容器（Linux）97/97 通过。多数不需要 ffmpeg 或网络；`test/ytdlp-stub.test.js` 要 Linux 与 ffmpeg，本机会跳过，要在 dev 容器里跑（见下）                                                                                                                                                                                     |
-| lint            | `npx eslint .`（`package.json` 没有 lint 的 npm script）。目前无错误。规则是 tab 缩进、`brace-style: stroustrup`                                                                                                                                                                |
+| 单元测试        | `npm test`（= `node --test "test/*.test.js"`）。2026-12-24 共 318 项：本机（Windows）313 通过、5 项跳过。多数不需要 ffmpeg 或网络；`test/ytdlp-stub.test.js` 要 Linux 与 ffmpeg，本机会跳过，要在 dev 容器里跑（见下）                                                                                                                                                                                     |
+| lint            | `npm run lint`（= `npx eslint .`）。目前无错误。规则是 tab 缩进、`brace-style: stroustrup`                                                                                                                                                                |
 | format check    | `npm run format:check`（= `prettier --check .`）。**目前 54～63 个旧档本来就不通过**（含已通过 ESLint 的新测试档；加 `--end-of-line auto` 仍有 54 个）。`AGENTS.md` 写明 Prettier 与 ESLint 冲突时听 ESLint，所以这条只记录、不当闸门；不要为它 `prettier --write` 重排整个旧档 |
 | Doppler 配置    | 存在 `dev`、`stg`、`prd` 三个配置，`GUILD_ID` 等变数在三者都有；`dev`、`stg` 的 `GUILD_ID` 与 `prd` 不同（只比对了哈希，没有看到值）                                                                                                                                            |
 | ffmpeg／ffprobe | 本机有（2023-08-28 build）；正式与 dev 容器也有（Tess 2026-11-16 验收记录）                                                                                                                                                                                                     |
@@ -41,9 +41,10 @@
 在 repo 根目录：
 
 1. `npm test`：记下 tests／pass／fail 数。
-2. `npx eslint .`：必须无错。
+2. `npm run lint`（= `eslint .`）与 `npm run typecheck`（= `tsc --noEmit`）：必须无错。三项可用 `npm run check` 一次跑完。
 3. `npm run format:check`：只记录是否有**你改的档案**出现在警告里，不当闸门（见上表）。
 4. `git status`：确认只有预期档案。
+5. push 后看 GitHub Actions：`ci`（同样三项，在 Linux、Node 22 上跑，含本机会跳过的 `test/ytdlp-stub.test.js`；另外建镜像，确认两个 bot 能启动）与 `secrets`（gitleaks）要全绿。Coolify 部署不等 CI，红了要马上修或回退。
 
 ## 依改动范围追加（不必全跑）
 

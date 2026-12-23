@@ -15,4 +15,4 @@
 
 ## 开发约定
 
-照 [AGENTS.md](AGENTS.md)：代码注释用英文、风格跟周围一致，`npx eslint .` 要通过，不提交任何金钥或别人的资料。
+照 [AGENTS.md](AGENTS.md)：代码注释用英文、风格跟周围一致，`npm run check`（ESLint、类型检查、测试）要通过，不提交任何金钥或别人的资料。

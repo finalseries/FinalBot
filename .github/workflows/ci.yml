@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces the run still in progress.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: lint、类型检查、测试
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same major version as the Dockerfile.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # test/ytdlp-stub.test.js is skipped without ffmpeg.
+      - name: 安装 ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
+      - run: npm ci
+
+      - run: npm run lint
+      - run: npm run typecheck
+        if: ${{ !cancelled() }}
+      - run: npm test
+        if: ${{ !cancelled() }}
+
+  image:
+    name: Docker 镜像能启动
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - run: docker build -t finalbot:ci .
+
+      - name: 工具都在镜像里
+        run: |
+          docker run --rm --entrypoint sh finalbot:ci -ec 'node --version; yt-dlp --version; ffmpeg -version | head -1; doppler --version'
+
+      # Without a token the bot loads every module and command, then stops at the login.
+      - name: Discord bot 载入到登录为止
+        run: |
+          out=$(timeout 60 docker run --rm finalbot:ci 2>&1 || true)
+          echo "$out"
+          grep -q TokenInvalid <<< "$out"
+
+      # Placeholder settings: the server starts, but nothing is ever sent to LINE.
+      - name: LINE bot 开始监听
+        run: |
+          docker run -d --name line -p 8787:8787 -e LINE_CHANNEL_SECRET=ci -e LINE_CHANNEL_ACCESS_TOKEN=ci \
+            -e LINE_PUBLIC_URL=https://example.com finalbot:ci node line.js
+          curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { docker logs line; exit 1; }

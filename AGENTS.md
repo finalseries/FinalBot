@@ -18,7 +18,7 @@
 
 ## 验证
 
-改完要交证据（`npm test`、`npx eslint .`、按改动范围追加的检查、不碰 `prd`、不另开第二个 bot）：见 `docs/verification.md`。
+改完要交证据（`npm run check` = ESLint + 类型检查 + 测试、按改动范围追加的检查、不碰 `prd`、不另开第二个 bot）：见 `docs/verification.md`。
 
 ## 链接解析的退回与重试
 
@@ -28,6 +28,7 @@
 
 | 指令 | 用途 |
 |---|---|
+| `npm run check` | 依次跑 `lint`、`typecheck`、`test`；push 前跑一次。GitHub Actions（`.github/workflows/`）每次 push 会在 Linux 上再跑一遍，并检查镜像能启动、有没有带进密钥；**Coolify 不等 CI**，部署后要看 CI 是不是绿的 |
 | `npm run dev` | 用 Doppler `dev` 配置同时启动 Discord bot、LINE bot、XHS-Downloader 和 Cloudflare tunnel |
 | `npm run deploy:dev` / `npm run deploy` | 注册 slash 指令（测试 / 稳定）。新增或修改指令定义后要跑 |
 | `npm run docker:dev` / `npm run docker:release` | 用 buildx 构建并推 `:dev` / `:latest` 到 Docker Hub（`scripts/docker-publish.ts`）|

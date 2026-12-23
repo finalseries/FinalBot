@@ -217,7 +217,7 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 
 > 测试 bot 现在跟稳定版一样跑在 Coolify 上：push `develop` 就会自动部署 `finalbot-dev`（Doppler `stg`，LINE webhook 在 `https://line-dev.yohaneowo.com/webhook`）。本机用下面的方式跑之前，要先在 Coolify 停掉 `finalbot-dev`，否则同一个 token 会有两个实例。
 
-本机需要 Node 22+、ffmpeg，以及带 curl-cffi 的 yt-dlp（TikTok 需要模拟浏览器，否则会被拦截）：
+本机需要 Node 22.18+、ffmpeg，以及带 curl-cffi 的 yt-dlp（TikTok 需要模拟浏览器，否则会被拦截）：
 
 ```bash
 pip install -U "yt-dlp[default,curl-cffi]"
@@ -227,6 +227,7 @@ pip install -U "yt-dlp[default,curl-cffi]"
 npm install
 npm run deploy:dev   # 注册 slash 命令（只在新增或修改命令时需要）
 npm run dev          # 使用 Doppler dev 配置启动 Discord + LINE（含 tunnel）
+npm run check        # ESLint、类型检查、测试（push 前跑；GitHub Actions 也会跑）
 ```
 
 ## 部署（稳定版，`main` 分支）

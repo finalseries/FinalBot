@@ -2,6 +2,9 @@
 	"name": "finalbot",
 	"version": "1.0.0",
 	"main": "index.js",
+	"engines": {
+		"node": ">=22.18"
+	},
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/finalseries/finalbot.git"
@@ -23,7 +26,9 @@
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
 		"test": "node --test \"test/*.test.js\"",
+		"lint": "eslint .",
 		"typecheck": "tsc --noEmit",
+		"check": "npm run lint && npm run typecheck && npm test",
 		"movies:import": "doppler run -p finalbot -c dev -- node scripts/import-movies.ts --confirm-dev"
 	},
 	"author": "",
