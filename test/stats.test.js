@@ -254,36 +254,6 @@ test('a channel can be ignored and counted again', async () => {
 	assert.deepEqual(getStore().guildConfig(G).ignoredChannels, []);
 });
 
-test('an API key is shown once, kept as a hash, and can be listed and removed', async (t) => {
-	t.after(() => delete process.env.WEB_PUBLIC_URL);
-	const ask = async (sub, name) => {
-		const interaction = fakeInteraction(fakeGuild(), { group: 'api-key', sub, options: { name } });
-		interaction.user ??= { id: ANN };
-		await admin.executeStatsAdmin(interaction);
-		assert.ok(interaction.sent[0][1].flags);
-		return lastText(interaction);
-	};
-	assert.match(await ask('create', 'site'), /没有开启网页和 API/);
-	process.env.WEB_PUBLIC_URL = 'https://bot.test/';
-	const text = await ask('create', ' my `site` ');
-	const [key] = text.match(/fb_[\w-]{43}/);
-	assert.ok(text.includes(`https://bot.test/api/v1/guilds/${G}/overview`));
-	assert.equal(getStore().apiKeyGuild(key), G);
-	const file = fs.readdirSync(process.env.DATA_DIR).map((name) => fs.readFileSync(path.join(process.env.DATA_DIR, name), 'latin1')).join('');
-	assert.ok(!file.includes(key));
-	assert.match(await ask('create', 'my site'), /已经有一把/);
-	const listed = await ask('list');
-	assert.match(listed, /my site/);
-	assert.ok(!listed.includes(key));
-	for (const name of ['2', '3', '4', '5']) await ask('create', name);
-	assert.match(await ask('create', '6'), /最多 5 把/);
-	assert.match(await ask('remove', 'other'), /没有叫/);
-	assert.match(await ask('remove', 'my site'), /已移除/);
-	assert.equal(getStore().apiKeyGuild(key), null);
-	getStore().deleteGuild(G);
-	assert.deepEqual(getStore().apiKeys(G), []);
-});
-
 test('deleting everything needs the server name', async () => {
 	const wrong = fakeInteraction(fakeGuild(), { sub: 'delete', options: { confirm: 'yes' } });
 	await admin.executeStatsAdmin(wrong);

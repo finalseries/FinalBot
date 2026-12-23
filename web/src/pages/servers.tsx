@@ -3,10 +3,12 @@ import { Link } from 'react-router';
 import { GuildIcon } from '@/components/guild-icon';
 import { Notice } from '@/components/states';
 import type { Me } from '@/lib/api';
+import { useTitle } from '@/lib/title';
 
 export function Servers({ me }: { me: Me }) {
+	useTitle('选择服务器');
 	return (
-		<main className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-10">
+		<main id="content" className="mx-auto flex max-w-2xl flex-col gap-5 px-4 py-10">
 			<h1 className="text-2xl font-semibold tracking-tight">选择服务器</h1>
 			{me.guilds.length
 				? (

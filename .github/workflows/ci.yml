@@ -40,7 +40,7 @@ jobs:
         if: ${{ !cancelled() }}
 
   web:
-    name: 网页能建置
+    name: 网页能建置，每一页都打得开
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -49,10 +49,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - run: npm ci
       - run: npm --prefix web ci
-      # Type check included.
-      - run: npm run build:web
+      # Build with type check, then every page in the runner's Chrome with made-up numbers.
+      - run: npm run web:smoke
 
   image:
     name: Docker 镜像能启动

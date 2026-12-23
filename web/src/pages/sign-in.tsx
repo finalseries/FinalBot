@@ -2,6 +2,7 @@ import { LogIn } from 'lucide-react';
 import { useLocation, useSearchParams } from 'react-router';
 import { SourceLink } from '@/components/source-link';
 import { buttonVariants } from '@/components/ui/button';
+import { useTitle } from '@/lib/title';
 
 const PROBLEMS: Record<string, string> = {
 	expired: '这次登录过期了，请再登录一次。',
@@ -10,12 +11,13 @@ const PROBLEMS: Record<string, string> = {
 };
 
 export function SignIn({ ready, sourceUrl }: { ready: boolean; sourceUrl: string }) {
+	useTitle('登录');
 	const { pathname, search } = useLocation();
 	const [params] = useSearchParams();
 	const problem = PROBLEMS[params.get('login') ?? ''];
 	const next = pathname === '/' ? '/' : pathname + search;
 	return (
-		<main className="mx-auto flex min-h-svh max-w-md flex-col items-start justify-center gap-6 px-6 py-16">
+		<main id="content" className="mx-auto flex min-h-svh max-w-md flex-col items-start justify-center gap-6 px-6 py-16">
 			<img src="/icon.svg" alt="" className="size-12" />
 			<div className="flex flex-col gap-2">
 				<h1 className="text-3xl font-semibold tracking-tight">FinalBot 服务器统计</h1>

@@ -6,13 +6,14 @@ const express: Json = require('express');
 const { VOICE }: import('../stats/collector.ts').Api = require('../stats/collector.ts');
 const { TOP_KINDS }: import('../stats/store.ts').Api = require('../stats/store.ts');
 const { describeApi }: import('./openapi.ts').Api = require('./openapi.ts');
+const { createLimiter }: import('./limiter.ts').Api = require('./limiter.ts');
 const { createCache }: import('./cache.ts').Api = require('./cache.ts');
 import type { Store, TopKind } from '../stats/store.ts';
 import type { Directory, GuildInfo } from './directory.ts';
 
 // /api/v1: the numbers for other programs (docs/api.md). It has a key instead of a sign-in and only reads.
 // Two kinds of keys: whoever runs the bot sets API_KEYS, which open every server; whoever manages a server
-// makes one with /stats-admin api-key, which opens that server. With ?viewer= a program lets the bot decide
+// makes one on the web page, which opens that server. With ?viewer= a program lets the bot decide
 // what that Discord user may see.
 
 type Numbers = Pick<Store, 'apiKeyGuild' | 'enabledGuilds' | 'guildConfig' | 'overview' | 'heatmap' | 'top' | 'isPrivate' | 'isPublicChannel' | 'timezoneName' | 'timeZone'>;
@@ -21,7 +22,6 @@ const NUMBERS_MS = 30 * 1000;
 const MAX_DAYS = 365;
 const MAX_ROWS = 100;
 const MIN_KEY_LENGTH = 32;
-const MINUTE_MS = 60 * 1000;
 // Requests a minute for each key.
 const OPERATOR_LIMIT = 600;
 const SERVER_LIMIT = 120;
@@ -59,23 +59,6 @@ function numberFrom(value: unknown, fallback: number, max: number): number {
 	const number = typeof value === 'string' && /^\d{1,4}$/.test(value) ? Number(value) : 0;
 	if (number < 1 || number > max) throw badRequest();
 	return number;
-}
-
-// Counts per key, starting over every minute.
-function createLimiter(now: () => number) {
-	let minute = 0;
-	const used = new Map<string, number>();
-	// Seconds until the next try, or 0.
-	return (who: string, limit: number) => {
-		const current = Math.floor(now() / MINUTE_MS);
-		if (current !== minute) {
-			minute = current;
-			used.clear();
-		}
-		const count = (used.get(who) ?? 0) + 1;
-		used.set(who, count);
-		return count > limit ? Math.ceil(((minute + 1) * MINUTE_MS - now()) / 1000) : 0;
-	};
 }
 
 function createApi({ keys, store, directory, dataDir, server = '', now = Date.now }: {

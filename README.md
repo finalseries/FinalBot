@@ -85,9 +85,8 @@
   - `/stats-admin voice`、`ignore`：静音、拒听、独自一人、AFK 的语音时间要不要算（默认只排除 AFK），哪些频道不算；改了对过去的资料也生效。
   - `/stats-admin counter`：建立用频道名称显示数字的频道（成员、在线、语音中、讯息数、语音时数），每 10 分钟更新；删除频道就取消。
   - `/stats-admin role`：最近几天讯息或语音达标的人自动得到身分组，不再达标就收回（可设成不收回）。只收回 bot 自己发的；带管理权限的身分组不能用。每 30 分钟检查。
-  - `/stats-admin api-key`：产生、查看、移除 API 密钥，让自己的网站或程式读取这个服务器的统计（要架设者开了网页版），见 [API 说明](docs/api.md)。
   - `/stats-admin off` 停止记录，`delete` 删除全部资料。
-  - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员与频道排行）。[设好](#统计网页)后，`/stats server` 会给管理员一个「在网页看」的按钮。目前只能看，设置仍用指令改。
+  - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员与频道排行）。[设好](#统计网页)后，`/stats server` 会给管理员一个「在网页看」的按钮。「API」页可以产生密钥，让自己的网站或程式读取这个服务器的统计，见 [API 说明](docs/api.md)。其他设置仍用指令改。
   - `/voice-hub` 开出来的临时频道算在入口频道头上。
 - **回报 bot 问题**（设了 `FEEDBACK_WEBHOOK_URL` 和 `FEEDBACK_WEBHOOK_SECRET` 才开启）：bot 发出的结果有问题时（空影片、发错片、解析失败、没回应），任何人都可以右键那条讯息 →「应用 → 回报 bot 问题」，或按失败讯息下的「回报」按钮，或用 `/report <链接>`，选症状、写几句话、选填截图。bot 回一个只有你看得到的编号，并把报告整理成固定格式（含你写的话与截图链接），经签章 webhook 交给 OpenBot。这一期只负责收件。
 - **电影推荐**（需要作者的后台，自己架设时没有）：先到 [yohaneowo.com/connect/discord](https://yohaneowo.com/connect/discord) 用 Discord 登录（已经用 Google 登录着的会直接把 Discord 关联上去），再授权 Trakt 帐号、选观影地区建立观影档案；然后在 Discord 用 `/movie subscribe` 开启每日推荐。另外 `/movie recommend` 随时可以随机推荐一部你没看过的电影（可选类型、年代、最长片长），每天 3 部（含「换一部」）；按「想看」会加进你的 Trakt 想看列表，按「看过了」会检查你有没有评分，没有就请你当场打分并写进 Trakt。每天早上 10 点（台湾时间）：
@@ -260,7 +259,7 @@ tunnel 有两种模式：
 | `DISCORD_CLIENT_SECRET` | 网页 ✅ | Developer Portal → OAuth2 的 Client Secret，网页登录用 |
 | `WEB_SESSION_SECRET` | | 加密登录 cookie 的随机字串，至少 32 个字元。不填就自动产生一个存在 `DATA_DIR`；换掉就会让所有人重新登录 |
 | `SOURCE_URL` | | 统计网页下方「原始码」的链接，默认是本项目。改过程式码的话要换成你的 repo，见[授权](#授权) |
-| `API_KEYS` | | 给架设者自己的网站或程式用的 API 密钥，可以读取全部服务器的统计。每个至少 32 个字元，多个用逗号分隔。服务器管理员自己的密钥用指令产生，不用设这个。见 [API 说明](docs/api.md) |
+| `API_KEYS` | | 给架设者自己的网站或程式用的 API 密钥，可以读取全部服务器的统计。每个至少 32 个字元，多个用逗号分隔。服务器管理员在统计网页的「API」页产生自己的密钥，不用设这个。见 [API 说明](docs/api.md) |
 | `WEB_PORT` | | 网页监听的端口，默认 `8788` |
 | `DOTA_SITE_URL` | | 仅用于 DotaHub 通知的死亡地图和比赛链接，例如 `https://dotahub.yohaneowo.com`。未设置或只含空白时沿用 `SITE_URL`（默认 `https://yohaneowo.com`） |
 | `MOVIE_AI_MODEL` | | 默认 `claude-sonnet-5-5`；想省钱可以改成 `claude-haiku-4-5-20251001`（判断较不稳定） |
@@ -294,7 +293,7 @@ npm run check          # ESLint、类型检查、测试
 ```
 
 - `npm run dev` 另外启动 LINE bot、tunnel 和 XHS-Downloader（要开着 Docker）。
-- 统计网页：第一次先 `npm --prefix web ci`，再 `npm run dev:web`。
+- 统计网页：第一次先 `npm --prefix web ci`，再 `npm run dev:web`。只想看画面用 `npm run web:sample`（假资料，不需要 token，`http://localhost:8790`）；改完跑 `npm run web:smoke`，它会用本机的 Chrome 打开每一页检查。
 - slash 命令的定义有变时，bot 启动会自动注册；`npm run deploy` 可以手动注册。
 - 同一个 token 不要同时跑两个 bot。
 - 程序怎么分布见[功能地图](docs/feature-map.md)，改完怎么验证见[验证说明](docs/verification.md)，作者自己的部署见 [docs/deployment.md](docs/deployment.md)。

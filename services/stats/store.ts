@@ -264,9 +264,13 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		});
 	}
 
-	const apiKeys = (guildId: string): { name: string; createdBy: string; createdAt: number }[] =>
-		all('SELECT name, created_by, created_at FROM api_key WHERE guild_id = ? ORDER BY created_at, name', guildId)
-			.map(({ name, created_by: createdBy, created_at: createdAt }) => ({ name, createdBy, createdAt }));
+	const apiKeys = (guildId: string): { name: string; createdBy: { id: string; name: string | null }; createdAt: number }[] =>
+		all(
+			`SELECT api_key.name, created_by, created_at, user.name AS person FROM api_key
+				LEFT JOIN user ON user.guild_id = api_key.guild_id AND user.user_id = created_by
+				WHERE api_key.guild_id = ? ORDER BY created_at, api_key.name`,
+			guildId,
+		).map((row) => ({ name: row.name, createdBy: { id: row.created_by, name: row.person }, createdAt: row.created_at }));
 	const apiKeyGuild = (key: string): string | null => one('SELECT guild_id FROM api_key WHERE hash = ?', hashKey(key))?.guild_id ?? null;
 	const removeApiKey = (guildId: string, name: string) => run('DELETE FROM api_key WHERE guild_id = ? AND name = ?', guildId, name) > 0;
 

@@ -3,8 +3,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { createSealer, readCookie } = require('../services/web/session.ts');
 const { createDiscord, managedGuilds, SignedOut } = require('../services/web/discord.ts');
+const { createStore } = require('../services/stats/store.ts');
 const { createWebApp, safeNext } = require('../services/web/app.ts');
 
 const SECRET = 'x'.repeat(40);
@@ -14,6 +16,9 @@ function distDir() {
 	fs.mkdirSync(path.join(dir, 'assets'));
 	fs.writeFileSync(path.join(dir, 'index.html'), '<title>page</title>');
 	fs.writeFileSync(path.join(dir, 'assets', 'app.js'), '1');
+	fs.writeFileSync(path.join(dir, 'assets', 'big.js'), 'const big = 1;');
+	fs.writeFileSync(path.join(dir, 'assets', 'big.js.br'), zlib.brotliCompressSync('const big = 1;'));
+	fs.writeFileSync(path.join(dir, 'assets', 'big.js.gz'), zlib.gzipSync('const big = 1;'));
 	return dir;
 }
 
@@ -37,14 +42,14 @@ async function start(t, options = {}) {
 		if (options.broken) throw new Error('database is locked');
 		return answer;
 	};
-	const store = {
+	const store = options.store ?? {
 		timezoneName: '台北时间',
 		enabledGuilds: () => ['1', '3', '9'],
 		overview: read('overview', { messages: 1 }),
 		heatmap: read('heatmap', { messages: [] }),
 		top: read('top', [{ id: 'c1', name: 'general', public: true, value: 5 }, { id: 'c2', name: 'secret-plans', public: false, value: 3 }]),
 	};
-	const app = createWebApp({ discord: options.noLogin ? null : discord, store, secret: SECRET, secure: true, distDir: distDir(), sourceUrl: 'https://code.test' });
+	const app = createWebApp({ discord: options.noLogin ? null : discord, store, secret: SECRET, secure: true, distDir: distDir(), sourceUrl: 'https://code.test', api: options.store && ((_request, response) => response.status(418).end()) });
 	const server = app.listen(0, '127.0.0.1');
 	await new Promise((resolve) => server.once('listening', resolve));
 	t.after(() => server.close());
@@ -183,9 +188,108 @@ test('signing out clears the cookie and gives the access back to Discord', async
 
 test('without the sign-in settings the page still opens and says so', async (t) => {
 	const { get } = await start(t, { noLogin: true });
-	assert.deepEqual(await (await get('/api/me')).json(), { user: null, loginReady: false, guilds: [], timezone: '台北时间', sourceUrl: 'https://code.test' });
+	assert.deepEqual(await (await get('/api/me')).json(), { user: null, loginReady: false, guilds: [], timezone: '台北时间', sourceUrl: 'https://code.test', apiReady: false });
 	assert.equal((await get('/auth/login')).headers.get('location'), '/');
 	assert.equal((await get('/healthz')).status, 200);
+});
+
+// Real statistics file, server 1 turned on.
+function keyStore(t) {
+	const store = createStore(':memory:');
+	t.after(() => store.close());
+	store.turnOn('1');
+	return store;
+}
+const PAGE = { 'x-finalbot': '1', 'content-type': 'application/json' };
+
+test('API keys: made once, listed without the key, and removed', async (t) => {
+	t.mock.method(console, 'log', () => undefined);
+	const store = keyStore(t);
+	const { get } = await start(t, { store });
+	const { cookie } = await signIn(get);
+	const make = (name, id = '1') => get(`/api/guilds/${id}/keys`, cookie, { method: 'POST', headers: { ...PAGE, cookie }, body: JSON.stringify({ name }) });
+	assert.equal((await (await get('/api/me', cookie)).json()).apiReady, true);
+
+	const made = await make('  My   site ');
+	assert.equal(made.status, 201);
+	const { key } = await made.json();
+	assert.match(key, /^fb_[\w-]{43}$/);
+	assert.equal(store.apiKeyGuild(key), '1');
+	const listed = await (await get('/api/guilds/1/keys', cookie)).json();
+	assert.deepEqual(listed.map(({ name, createdBy }) => [name, createdBy.id]), [['My site', '7']]);
+	assert.ok(!JSON.stringify(listed).includes(key));
+
+	assert.deepEqual([(await make('My site')).status, (await make(' ')).status, (await make('x'.repeat(41))).status, (await make(5)).status], [409, 400, 400, 400]);
+	for (const name of ['b', 'c', 'd', 'e']) assert.equal((await make(name)).status, 201);
+	assert.deepEqual(await (await make('f')).json(), { error: 'tooMany' });
+
+	const remove = () => get('/api/guilds/1/keys/My%20site', cookie, { method: 'DELETE', headers: { ...PAGE, cookie } });
+	assert.equal((await remove()).status, 200);
+	assert.equal(store.apiKeyGuild(key), null);
+	assert.equal((await remove()).status, 404);
+});
+
+test('API keys: only from this page, signed in, with the permission right now', async (t) => {
+	const store = keyStore(t);
+	store.turnOn('9');
+	let manages = true;
+	const { get } = await start(t, { store, discord: { guilds: async () => (manages ? [{ id: '1', name: 'Mine', icon: null, seesAll: true }] : []) } });
+	const { cookie } = await signIn(get);
+	const make = (headers, { id = '1', body = '{"name":"site"}' } = {}) => get(`/api/guilds/${id}/keys`, cookie, { method: 'POST', headers, body });
+	assert.equal((await make({ 'content-type': 'application/json', cookie })).status, 403);
+	assert.equal((await make(PAGE)).status, 401);
+	assert.equal((await get('/api/guilds/1/keys')).status, 401);
+	assert.equal((await make({ ...PAGE, cookie }, { id: '9' })).status, 404);
+	assert.equal((await make({ ...PAGE, cookie }, { body: '{' })).status, 400);
+	// Reading may use an answer of a few minutes ago; making a key may not.
+	assert.equal((await get('/api/guilds/1/keys', cookie)).status, 200);
+	manages = false;
+	assert.equal((await make({ ...PAGE, cookie })).status, 404);
+	assert.deepEqual(store.apiKeys('1'), []);
+});
+
+test('errors in the page reach the log on one line, and not without end', async (t) => {
+	const lines = [];
+	t.mock.method(console, 'warn', (...parts) => lines.push(parts.join(' ')));
+	const { get } = await start(t);
+	const send = (headers = PAGE, body = { message: 'a\nb', stack: 'x'.repeat(5000), page: '/', other: 'no' }) =>
+		get('/api/client-errors', undefined, { method: 'POST', headers, body: JSON.stringify(body) });
+	assert.equal((await send({ 'content-type': 'application/json' })).status, 403);
+	assert.equal((await send()).status, 204);
+	assert.equal(lines.length, 1);
+	assert.ok(!lines[0].includes('\n') && lines[0].length < 2600);
+	const answers = await Promise.all(Array.from({ length: 70 }, () => send()));
+	const refused = answers.find(({ status }) => status === 429);
+	assert.ok(Number(refused.headers.get('retry-after')) > 0);
+});
+
+test('one person asking all the time is told to wait', async (t) => {
+	const { get } = await start(t);
+	const { cookie } = await signIn(get);
+	// More than two minutes' worth, in case a new minute begins meanwhile.
+	const answers = [];
+	for (let i = 0; i < 7; i++) answers.push(...await Promise.all(Array.from({ length: 100 }, () => get('/api/me', cookie))));
+	assert.ok(answers.some(({ status }) => status === 429));
+	assert.equal((await get('/api/me')).status, 200);
+});
+
+test('the health check fails when the statistics cannot be read', async (t) => {
+	t.mock.method(console, 'warn', () => undefined);
+	const store = keyStore(t);
+	const { get } = await start(t, { store: { ...store, enabledGuilds: () => { throw new Error('disk I/O error'); } } });
+	assert.equal((await get('/healthz')).status, 502);
+});
+
+test('browsers get the smaller copy of a file', async (t) => {
+	const { get } = await start(t);
+	for (const encoding of ['br', 'gzip', 'identity']) {
+		const file = await get('/assets/big.js', undefined, { headers: { 'accept-encoding': encoding } });
+		assert.equal(file.headers.get('content-encoding'), encoding === 'identity' ? null : encoding);
+		assert.match(file.headers.get('content-type'), /javascript/);
+		assert.match(file.headers.get('cache-control'), /immutable/);
+		assert.match(file.headers.get('vary'), /Accept-Encoding/);
+		assert.equal(await file.text(), 'const big = 1;');
+	}
 });
 
 test('pages, files and their headers', async (t) => {
@@ -194,6 +298,7 @@ test('pages, files and their headers', async (t) => {
 	assert.match(await page.text(), /<title>page/);
 	assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
 	assert.equal(page.headers.get('x-powered-by'), null);
+	assert.match(page.headers.get('strict-transport-security'), /max-age/);
 	assert.equal(page.headers.get('cache-control'), 'no-cache');
 	assert.match((await get('/assets/app.js')).headers.get('cache-control'), /immutable/);
 	// An old page asking for a file of an earlier version must not get HTML as a script.

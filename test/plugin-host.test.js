@@ -20,7 +20,7 @@ const baseline = {
 	'回报 bot 问题 global': '92e0c5c787e36ea1491cd28bc69650cd1eb5298a524cfe510ede88d4029057a6',
 	'report global': '5b62ce2dc5cef3116a117e1ec473e385bac37d5b9561f97a6cc81c21ab215f46',
 	'stats global': 'ef13cfd91745611908de2582c4f419534278fb35dab08b51369a2014405a0eb9',
-	'stats-admin global': '00d0a25dba6da926a7e07f7fab8ede560b9966bb7cc92e33e201183f1c7fc8f1',
+	'stats-admin global': '10bd6502dd658cdb584fdfa979069ddcc7db81bff3c4a3b7faacfbd56cd302c0',
 	'user guild': 'a929a2e545b4d71d346fe542cf057171e2b5a176498bed00982da280fa4cc37c',
 	'voice-hub global': '0e796825afbd22aa334209f81056b5f6e447abed96125971a5a009bf02550a86',
 	'x global': 'bfaf6327b58b3a2c28e84136c902a4e6612708a3508e72dfa068b8dcc8eff4e9',

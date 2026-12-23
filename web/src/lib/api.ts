@@ -1,4 +1,4 @@
-import { keepPreviousData, QueryClient, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useMutation, useQuery } from '@tanstack/react-query';
 
 // What web.ts answers (services/web/app.ts).
 
@@ -16,6 +16,8 @@ export interface Me {
 	timezone: string;
 	// Where to find the code this server runs (AGPL-3.0, section 13).
 	sourceUrl: string;
+	// Whether this server answers other programs (/api/v1).
+	apiReady: boolean;
 }
 
 export interface Overview {
@@ -44,12 +46,21 @@ export interface TopRow {
 	value: number;
 }
 
-class ApiError extends Error {
-	status: number;
+export interface ApiKey {
+	name: string;
+	createdBy: { id: string; name: string | null };
+	createdAt: number;
+}
 
-	constructor(status: number) {
-		super(`HTTP ${status}`);
+export class ApiError extends Error {
+	status: number;
+	// What the server calls the problem, e.g. nameTaken.
+	code: string;
+
+	constructor(status: number, code = '') {
+		super(`HTTP ${status} ${code}`);
 		this.status = status;
+		this.code = code;
 	}
 }
 
@@ -65,15 +76,15 @@ export const queryClient = new QueryClient({
 	},
 });
 
-async function read<T>(url: string): Promise<T> {
-	const response = await fetch(url);
-	if (!response.ok) throw new ApiError(response.status);
+async function read<T>(url: string, init?: RequestInit): Promise<T> {
+	const response = await fetch(url, init);
+	if (!response.ok) throw new ApiError(response.status, (await response.json().catch(() => null))?.error);
 	return response.json();
 }
 
-async function readGuild<T>(url: string): Promise<T> {
+async function readGuild<T>(url: string, init?: RequestInit): Promise<T> {
 	try {
-		return await read<T>(url);
+		return await read<T>(url, init);
 	}
 	catch (error) {
 		// Signed out, or no longer allowed here: find out which.
@@ -87,7 +98,7 @@ async function readMe(): Promise<Me> {
 		return await read<Me>('/api/me');
 	}
 	catch (error) {
-		if (error instanceof ApiError && error.status === 401) return { user: null, loginReady: true, guilds: [], timezone: '', sourceUrl: '' };
+		if (error instanceof ApiError && error.status === 401) return { user: null, loginReady: true, guilds: [], timezone: '', sourceUrl: '', apiReady: false };
 		throw error;
 	}
 }
@@ -106,6 +117,31 @@ function useGuildQuery<T>(guildId: string, name: string, days: number) {
 export const useOverview = (guildId: string, days: number) => useGuildQuery<Overview>(guildId, 'overview', days);
 export const useHeatmap = (guildId: string, days: number) => useGuildQuery<Heatmap>(guildId, 'heatmap', days);
 export const useTop = (guildId: string, kind: TopKind, days: number) => useGuildQuery<TopRow[]>(guildId, `top/${kind}`, days);
+
+const keysOf = (guildId: string) => ['guild', guildId, 'keys'];
+
+export const useApiKeys = (guildId: string) => useQuery({ queryKey: keysOf(guildId), queryFn: () => readGuild<ApiKey[]>(`/api/guilds/${guildId}/keys`) });
+
+// The server only listens to changes with this header (services/web/app.ts).
+const change = (method: string, body?: object): RequestInit => ({
+	method,
+	headers: { 'X-FinalBot': '1', ...(body && { 'Content-Type': 'application/json' }) },
+	body: body && JSON.stringify(body),
+});
+
+const refreshKeys = (guildId: string) => () => queryClient.invalidateQueries({ queryKey: keysOf(guildId) });
+
+export const useCreateKey = (guildId: string) => useMutation({
+	mutationFn: (name: string) => readGuild<{ key: string }>(`/api/guilds/${guildId}/keys`, change('POST', { name })),
+	// Kept in memory only as long as the page shows it.
+	gcTime: 0,
+	onSettled: refreshKeys(guildId),
+});
+
+export const useRemoveKey = (guildId: string) => useMutation({
+	mutationFn: (name: string) => readGuild(`/api/guilds/${guildId}/keys/${encodeURIComponent(name)}`, change('DELETE')),
+	onSettled: refreshKeys(guildId),
+});
 
 export async function signOut() {
 	await fetch('/auth/logout', { method: 'POST' });

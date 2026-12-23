@@ -21,6 +21,8 @@
 		"line": "node scripts/run.ts prd line.js",
 		"line:dev": "node scripts/run.ts dev line.js",
 		"dev:web": "npm run build:web && node scripts/run.ts dev web.ts",
+		"web:sample": "npm run build:web && node scripts/web-sample.ts",
+		"web:smoke": "npm run build:web && node scripts/web-smoke.ts",
 		"build:web": "npm --prefix web run build",
 		"deploy": "node scripts/run.ts prd deploy-commands.ts",
 		"deploy:dev": "node scripts/run.ts dev deploy-commands.ts",

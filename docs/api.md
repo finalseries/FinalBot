@@ -8,7 +8,7 @@
 ## 快速开始
 
 1. 服务器要先开启统计：`/stats-admin on`。
-2. 有「管理服务器」权限的人执行 `/stats-admin api-key create name:我的网站`，把密钥存好（只显示一次）。
+2. 有「管理服务器」权限的人登录[统计网页](https://bot.yohaneowo.com)，选服务器，在「API」页建立密钥并存好（只显示一次）。
 3. 每个请求带上它：
 
    ```bash
@@ -34,10 +34,10 @@ const { messages, daily } = await finalbot(`/guilds/${guildId}/overview?days=30`
 
 | | 服务器密钥 | 架设者密钥 |
 |---|---|---|
-| 怎么来 | `/stats-admin api-key create` | 架设 bot 的人设环境变量 `API_KEYS`（每个至少 32 个字元，逗号分隔） |
+| 怎么来 | 统计网页的「API」页，每个服务器最多 5 把 | 架设 bot 的人设环境变量 `API_KEYS`（每个至少 32 个字元，逗号分隔） |
 | 看得到 | 只有那一个服务器 | 全部开启统计的服务器 |
 | 每分钟 | 120 次 | 600 次 |
-| 停用 | `/stats-admin api-key remove`，马上生效 | 从 `API_KEYS` 删掉，重启网页服务 |
+| 停用 | 在同一页移除，马上生效 | 从 `API_KEYS` 删掉，重启网页服务 |
 
 密钥只能放在你的服务器端。API 不开放浏览器跨网域调用（没有 CORS），就是为了避免密钥被放进网页。
 

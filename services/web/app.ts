@@ -1,20 +1,23 @@
 import type { Json } from '../types.ts';
 const crypto: typeof import('node:crypto') = require('node:crypto');
+const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 // Express ships no types, and one small server does not justify another package.
 const express: Json = require('express');
-const { TOP_KINDS }: import('../stats/store.ts').Api = require('../stats/store.ts');
+const { LimitError, TOP_KINDS }: import('../stats/store.ts').Api = require('../stats/store.ts');
 const { createCache }: import('./cache.ts').Api = require('./cache.ts');
+const { createLimiter }: import('./limiter.ts').Api = require('./limiter.ts');
 const { createSealer, readCookie }: import('./session.ts').Api = require('./session.ts');
 const { SignedOut }: import('./discord.ts').Api = require('./discord.ts');
 import type { DiscordUser, ManagedGuild } from './discord.ts';
 import type { Store } from '../stats/store.ts';
 
 // The web page's server: sign-in, who may see what, and the numbers. The page itself (web/) is plain
-// files. The numbers come from the statistics' own file (services/stats/store.ts), which this only reads.
+// files. The numbers come from the statistics' own file (services/stats/store.ts). All this ever writes there
+// are a server's API keys.
 
 type Discord = ReturnType<import('./discord.ts').Api['createDiscord']>;
-type Numbers = Pick<Store, 'enabledGuilds' | 'overview' | 'heatmap' | 'top' | 'timezoneName'>;
+type Numbers = Pick<Store, 'addApiKey' | 'apiKeys' | 'removeApiKey' | 'enabledGuilds' | 'overview' | 'heatmap' | 'top' | 'timezoneName'>;
 
 const SESSION = 'finalbot_session';
 const LOGIN = 'finalbot_login';
@@ -23,11 +26,17 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 // Somebody who lost their role in a server loses its page within this.
 const GUILDS_MS = 5 * 60 * 1000;
 const NUMBERS_MS = 30 * 1000;
+const KEY_NAME_LENGTH = 40;
+// Requests a minute: far more than the page makes for one person; and errors in the page, from everybody.
+const PERSON_LIMIT = 300;
+const ERRORS_LIMIT = 30;
 const DAYS = [7, 14, 30, 90];
 
 const SECURITY_HEADERS = {
 	// Charts and animations set inline styles; scripts only ever come from this server.
 	'Content-Security-Policy': 'default-src \'self\'; img-src \'self\' data: https://cdn.discordapp.com; style-src \'self\' \'unsafe-inline\'; base-uri \'none\'; form-action \'self\'; frame-ancestors \'none\'; object-src \'none\'',
+	'Cross-Origin-Opener-Policy': 'same-origin',
+	'Permissions-Policy': 'camera=(), geolocation=(), microphone=()',
 	'Referrer-Policy': 'same-origin',
 	'X-Content-Type-Options': 'nosniff',
 	'X-Frame-Options': 'DENY',
@@ -59,6 +68,7 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 	app.disable('x-powered-by');
 	app.use((_request: Json, response: Json, next: () => void) => {
 		response.set(SECURITY_HEADERS);
+		if (secure) response.set('Strict-Transport-Security', 'max-age=31536000');
 		next();
 	});
 	app.use(['/api', '/auth'], (_request: Json, response: Json, next: () => void) => {
@@ -66,7 +76,11 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		next();
 	});
 
-	app.get('/healthz', (_request: Json, response: Json) => response.send('ok'));
+	// Fails when the statistics can't be read, so Docker shows it.
+	app.get('/healthz', (_request: Json, response: Json) => {
+		store.enabledGuilds();
+		response.send('ok');
+	});
 
 	if (otherPrograms) app.use('/api/v1', otherPrograms);
 
@@ -116,7 +130,28 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		return managed.filter(({ id }) => on.has(id));
 	}
 
-	const page = { timezone: store.timezoneName, sourceUrl };
+	const wait = createLimiter();
+	const tooMany = (response: Json, seconds: number) => {
+		response.set('Retry-After', String(seconds));
+		return response.status(429).json({ error: 'tooManyRequests' });
+	};
+	app.use(['/api/me', '/api/guilds'], (request: Json, response: Json, next: () => void) => {
+		const session = sessionOf(request);
+		const seconds = session ? wait(session.user.id, PERSON_LIMIT) : 0;
+		return seconds ? tooMany(response, seconds) : next();
+	});
+
+	// What went wrong in somebody's browser. One line each, whatever was sent.
+	app.post('/api/client-errors', express.json({ limit: '8kb' }), (request: Json, response: Json) => {
+		if (request.headers['x-finalbot'] !== '1') return response.status(403).json({ error: 'forbidden' });
+		const seconds = wait('client errors', ERRORS_LIMIT);
+		if (seconds) return tooMany(response, seconds);
+		const { page: where, message, stack } = request.body ?? {};
+		console.warn('[web] Error in the page:', JSON.stringify({ page: where, message, stack }).slice(0, 2500));
+		return response.status(204).end();
+	});
+
+	const page = { timezone: store.timezoneName, sourceUrl, apiReady: Boolean(otherPrograms) };
 	app.get('/api/me', async (request: Json, response: Json) => {
 		const session = discord && sessionOf(request);
 		if (!session) return response.json({ user: null, loginReady: Boolean(discord), guilds: [], ...page });
@@ -149,8 +184,61 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		});
 	});
 
+	// ── A server's keys for /api/v1 ──
+
+	// Changing something: asks Discord again right now, and only listens to this page. Another site can make a
+	// browser send its cookie along, but not this header.
+	const changes = async (request: Json, response: Json, change: (guildId: string, user: DiscordUser) => Json) => {
+		if (request.headers['x-finalbot'] !== '1') return response.status(403).json({ error: 'forbidden' });
+		const session = discord && sessionOf(request);
+		if (!session) return response.status(401).json({ error: 'signedOut' });
+		const id = request.params.guild;
+		if (!store.enabledGuilds().includes(id) || !(await discord!.guilds(session.token)).some((guild) => guild.id === id)) return response.status(404).json({ error: 'notFound' });
+		return change(id, session.user);
+	};
+
+	if (otherPrograms) {
+		app.get('/api/guilds/:guild/keys', (request: Json, response: Json) => reads(request, response, async (guild) => store.apiKeys(guild.id)));
+
+		app.post('/api/guilds/:guild/keys', express.json({ limit: '2kb' }), (request: Json, response: Json) => changes(request, response, (guildId, user) => {
+			const given = request.body?.name;
+			const name = typeof given === 'string' ? given.replace(/\s+/g, ' ').trim() : '';
+			if (!name || name.length > KEY_NAME_LENGTH) return response.status(400).json({ error: 'badName' });
+			const key = `fb_${crypto.randomBytes(32).toString('base64url')}`;
+			try {
+				if (!store.addApiKey(guildId, { key, name, createdBy: user.id })) return response.status(409).json({ error: 'nameTaken' });
+			}
+			catch (error) {
+				if (error instanceof LimitError) return response.status(409).json({ error: 'tooMany' });
+				throw error;
+			}
+			console.log(`[web] ${user.id} made an API key for ${guildId}.`);
+			// The only time it is ever shown.
+			return response.status(201).json({ key });
+		}));
+
+		app.delete('/api/guilds/:guild/keys/:name', (request: Json, response: Json) => changes(request, response, (guildId, user) => {
+			if (!store.removeApiKey(guildId, request.params.name)) return response.status(404).json({ error: 'notFound' });
+			console.log(`[web] ${user.id} removed an API key of ${guildId}.`);
+			return response.json({ ok: true });
+		}));
+	}
+
 	app.use(['/api', '/auth'], (_request: Json, response: Json) => response.status(404).json({ error: 'notFound' }));
 
+	// The build leaves a smaller .br and .gz beside each file (web/vite.config.ts).
+	const assets = new Set(fs.existsSync(path.join(distDir, 'assets')) ? fs.readdirSync(path.join(distDir, 'assets')) : []);
+	app.use('/assets', (request: Json, response: Json, next: () => void) => {
+		const name = request.path.slice(1);
+		response.vary('Accept-Encoding');
+		const encoding = [['br', '.br'], ['gzip', '.gz']].find(([kind, ending]) => assets.has(name + ending) && request.acceptsEncodings(kind));
+		if (encoding) {
+			response.type(path.extname(name));
+			response.set('Content-Encoding', encoding[0]);
+			request.url = `/${name}${encoding[1]}`;
+		}
+		next();
+	});
 	app.use('/assets', express.static(path.join(distDir, 'assets'), { immutable: true, maxAge: '1y', index: false }));
 	app.use('/assets', (_request: Json, response: Json) => response.status(404).end());
 	app.use(express.static(distDir, { index: false }));
@@ -160,15 +248,15 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		response.sendFile('index.html', { root: distDir });
 	});
 
-	app.use((error: Json, _request: Json, response: Json, next: (error: Json) => void) => {
+	app.use((error: Json, request: Json, response: Json, next: (error: Json) => void) => {
 		if (response.headersSent) return next(error);
 		if (error instanceof SignedOut) {
 			response.clearCookie(SESSION, cookie);
 			return response.status(401).json({ error: 'signedOut' });
 		}
-		// A malformed address, e.g. /api/guilds/%.
-		if (error instanceof URIError) return response.status(400).json({ error: 'badRequest' });
-		console.warn('[web] Request failed:', error.message);
+		// A malformed address, e.g. /api/guilds/%, or a body that isn't JSON or is too long.
+		if (error instanceof URIError || (error.expose && error.status < 500)) return response.status(400).json({ error: 'badRequest' });
+		console.warn(`[web] ${request.method} ${request.baseUrl}${request.route?.path ?? ''} failed:`, error.message);
 		return response.status(502).json({ error: 'unavailable' });
 	});
 

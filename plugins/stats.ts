@@ -28,7 +28,6 @@ const days = (option: IntegerOption) =>
 	option.setName('days').setDescription('最近几天，包含今天（默认 14）').addChoices([1, 7, 14, 30, 90, 180, 365].map((value) => ({ name: `${value} 天`, value })));
 const ruleDays = (option: IntegerOption) => option.setName('days').setDescription('算最近几天，包含今天（默认 7）').setMinValue(1).setMaxValue(365);
 const channel = (option: ChannelOption) => option.setName('channel').setDescription('频道').addChannelTypes(...COUNTED_CHANNELS);
-const keyName = (option: import('discord.js').SlashCommandStringOption) => option.setName('name').setDescription('密钥的名称，例如用在哪里').setRequired(true).setMaxLength(40);
 const counted = (name: string, what: string) => (option: BooleanOption) => option.setName(name).setDescription(`${what}的时间要不要算`);
 
 const stats = new SlashCommandBuilder()
@@ -74,10 +73,6 @@ const statsAdmin = new SlashCommandBuilder()
 			.addChoices(Object.entries(COUNTER_KINDS).map(([value, { label }]) => ({ name: label, value }))))
 		.addStringOption((option) => option.setName('name').setDescription('频道名称，{count} 会换成数字').setMaxLength(80))
 		.addIntegerOption(ruleDays))
-	.addSubcommandGroup((group) => group.setName('api-key').setDescription('让你的网站或程式读取这个服务器统计的密钥')
-		.addSubcommand((sub) => sub.setName('create').setDescription('产生一把密钥，只显示一次').addStringOption(keyName))
-		.addSubcommand((sub) => sub.setName('list').setDescription('有哪些密钥'))
-		.addSubcommand((sub) => sub.setName('remove').setDescription('让一把密钥马上失效').addStringOption(keyName)))
 	.addSubcommandGroup((group) => group.setName('role').setDescription('自动发给活跃成员的身分组')
 		.addSubcommand((sub) => sub.setName('add').setDescription('设定一个身分组的条件，已设定的会覆盖')
 			.addRoleOption((option) => option.setName('role').setDescription('身分组').setRequired(true))
