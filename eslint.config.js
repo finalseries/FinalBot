@@ -1,9 +1,11 @@
 const js = require('@eslint/js');
 
 module.exports = [
+	// The built web page, and components written by shadcn's generator in its own style.
+	{ ignores: ['web/dist/', 'web/src/components/ui/'] },
 	js.configs.recommended,
 	{
-		files: ['**/*.ts'],
+		files: ['**/*.ts', '**/*.tsx'],
 		languageOptions: {
 			parser: require('@typescript-eslint/parser'),
 		},

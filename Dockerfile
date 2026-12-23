@@ -1,3 +1,11 @@
+# The statistics web page (web/): only the finished files end up in the image below.
+FROM node:22-alpine AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web .
+RUN npm run build
+
 FROM node:22-alpine
 
 ENV NODE_ENV=production
@@ -15,6 +23,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --chown=node:node . .
+COPY --from=web --chown=node:node /web/dist ./web/dist
 # Persistent state (dynamic voice channels); compose mounts a volume here.
 RUN mkdir -p /app/data && chown node:node /app/data
 

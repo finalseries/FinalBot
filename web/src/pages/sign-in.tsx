@@ -1,0 +1,30 @@
+import { LogIn } from 'lucide-react';
+import { useLocation, useSearchParams } from 'react-router';
+import { buttonVariants } from '@/components/ui/button';
+
+const PROBLEMS: Record<string, string> = {
+	expired: '这次登录过期了，请再登录一次。',
+	cancelled: '登录已取消。',
+	failed: 'Discord 没有完成登录，过一会儿再试。',
+};
+
+export function SignIn({ ready }: { ready: boolean }) {
+	const { pathname, search } = useLocation();
+	const [params] = useSearchParams();
+	const problem = PROBLEMS[params.get('login') ?? ''];
+	const next = pathname === '/' ? '/' : pathname + search;
+	return (
+		<main className="mx-auto flex min-h-svh max-w-md flex-col items-start justify-center gap-6 px-6 py-16">
+			<img src="/icon.svg" alt="" className="size-12" />
+			<div className="flex flex-col gap-2">
+				<h1 className="text-3xl font-semibold tracking-tight">FinalBot 服务器统计</h1>
+				<p className="text-muted-foreground">看看你管理的服务器里，大家什么时候在聊天、谁最活跃、哪个频道最热闹。</p>
+			</div>
+			{problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+			{ready
+				? <a href={`/auth/login?next=${encodeURIComponent(next)}`} className={buttonVariants({ size: 'lg', className: 'px-4' })}><LogIn />用 Discord 登录</a>
+				: <p className="text-sm text-muted-foreground">登录还没有设置好，请晚点再来。</p>}
+			<p className="text-xs/5 text-muted-foreground">只会读取你的名字、头像和服务器列表，用来确认你管理哪些服务器。</p>
+		</main>
+	);
+}

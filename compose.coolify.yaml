@@ -1,4 +1,4 @@
-# Compose file for Coolify (Docker Compose build pack): both bots are built from this repo on push.
+# Compose file for Coolify (Docker Compose build pack): both bots and the web page are built from this repo on push.
 # Coolify sets DOPPLER_TOKEN (finalbot / stg or prd service token) and ADMIN_API_URL in its
 # environment panel; everything else comes from Doppler. The LINE bot gets the public domain
 # (line.yohaneowo.com) through Coolify's proxy, so no cloudflared runs in this stack: the VM has
@@ -46,6 +46,28 @@ services:
         environment:
             <<: *bot_env
             SERVICE_FQDN_LINEBOT_8787: ''
+        networks:
+            - default
+            - coolify
+
+    # Server statistics web page (web.ts); Coolify routes the public hostname to port 8788. Until the
+    # sign-in settings exist in Doppler (README, WEB_PUBLIC_URL) it runs, but nobody can sign in.
+    web:
+        build: .
+        restart: unless-stopped
+        init: true
+        command: ['node', 'web.ts']
+        healthcheck:
+            test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8788/healthz']
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
+        expose:
+            - '8788'
+        environment:
+            <<: *bot_env
+            SERVICE_FQDN_WEB_8788: ''
         networks:
             - default
             - coolify

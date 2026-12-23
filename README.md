@@ -49,6 +49,7 @@
   - `/stats-admin counter`：建立用频道名称显示数字的频道（成员、在线、语音中、讯息数、语音时数），每 10 分钟更新；删除频道就取消。
   - `/stats-admin role`：最近几天讯息或语音达标的人自动得到身分组，不再达标就收回（可设成不收回）。只收回 bot 自己发的；带管理权限的身分组不能用。每 30 分钟检查。
   - `/stats-admin off` 停止记录，`delete` 删除全部资料。
+  - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员与频道排行）。设好 `WEB_PUBLIC_URL` 等变量后，`/stats server` 会给管理员一个「在网页看」的按钮。目前只能看，设置仍用指令改。
   - `/voice-hub` 开出来的临时频道算在入口频道头上；第一次开启时会把以前的语音停留记录算进来。
 - **回报 bot 问题**（设了 `FEEDBACK_WEBHOOK_URL` 和 `FEEDBACK_WEBHOOK_SECRET` 才开启）：bot 发出的结果有问题时（空影片、发错片、解析失败、没回应），任何人都可以右键那条讯息 →「应用 → 回报 bot 问题」，或按失败讯息下的「回报」按钮，或用 `/report <链接>`，选症状、写几句话、选填截图。bot 回一个只有你看得到的编号，并把报告整理成固定格式（含你写的话与截图链接），经签章 webhook 交给 OpenBot。这一期只负责收件。
 - **电影推荐**：先到 [yohaneowo.com/connect/discord](https://yohaneowo.com/connect/discord) 用 Discord 登录（已经用 Google 登录着的会直接把 Discord 关联上去），再授权 Trakt 帐号、选观影地区建立观影档案；然后在 Discord 用 `/movie subscribe` 开启每日推荐。另外 `/movie recommend` 随时可以随机推荐一部你没看过的电影（可选类型、年代、最长片长），每天 3 部（含「换一部」）；按「想看」会加进你的 Trakt 想看列表，按「看过了」会检查你有没有评分，没有就请你当场打分并写进 Trakt。每天早上 10 点（台湾时间）：
@@ -218,6 +219,10 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 | `ADMIN_API_URL` | | yohaneowo-admin 后端的网址，例如 `http://localhost:8001`；设了才会把所在的服务器、群组、活动时间、解析与运行日志、资产快照和语音停留记录（谁在哪个语音频道待了多久）上报给后台 |
 | `ADMIN_API_TOKEN` | | 跟 admin 的 `BOT_API_TOKEN` 填同一个值 |
 | `STATS_MEMBERS_INTENT` / `STATS_PRESENCE_INTENT` | | 设为 `true` 才记录加入／离开人数、状态与游戏。要先在 Developer Portal 打开对应的特权 intent，否则 bot 登录失败 |
+| `WEB_PUBLIC_URL` | 网页 ✅ | 统计网页的公开网址，例如 `https://bot.yohaneowo.com`；本机是 `http://localhost:8788`。同时要在 Discord Developer Portal → OAuth2 → Redirects 加上 `<网址>/auth/callback` |
+| `DISCORD_CLIENT_SECRET` | 网页 ✅ | Developer Portal → OAuth2 的 Client Secret，网页登录用 |
+| `WEB_SESSION_SECRET` | 网页 ✅ | 加密登录 cookie 的随机字串，至少 32 个字元（例如 `openssl rand -hex 32`）；换掉就会让所有人重新登录 |
+| `WEB_PORT` | | 网页监听的端口，默认 `8788` |
 | `DOTA_SITE_URL` | | 仅用于 DotaHub 通知的死亡地图和比赛链接，例如 `https://dotahub.yohaneowo.com`。未设置或只含空白时沿用 `SITE_URL`（默认 `https://yohaneowo.com`） |
 | `MOVIE_AI_MODEL` | | 默认 `claude-sonnet-5-5`；想省钱可以改成 `claude-haiku-4-5-20251001`（判断较不稳定） |
 | `MOVIE_EMBEDDING_MODEL` | | 默认 `voyage-3.5` |

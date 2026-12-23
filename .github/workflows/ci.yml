@@ -39,6 +39,21 @@ jobs:
       - run: npm test
         if: ${{ !cancelled() }}
 
+  web:
+    name: 网页能建置
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm --prefix web ci
+      # Type check included.
+      - run: npm run build:web
+
   image:
     name: Docker 镜像能启动
     runs-on: ubuntu-latest
@@ -72,6 +87,17 @@ jobs:
           docker stop line
           docker logs line
           test "$(docker inspect -f '{{.State.ExitCode}}' line)" = 0
+
+      # No sign-in settings: the page opens and says so, instead of restarting forever.
+      - name: 网页开始提供服务，并能正常结束
+        run: |
+          docker run -d --name web -p 8788:8788 finalbot:ci node web.ts
+          curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/healthz || { docker logs web; exit 1; }
+          curl -sS --fail http://127.0.0.1:8788/ | grep -q '/assets/'
+          curl -sS --fail http://127.0.0.1:8788/api/me | grep -q '"loginReady":false'
+          docker stop web
+          docker logs web
+          test "$(docker inspect -f '{{.State.ExitCode}}' web)" = 0
 
       # The healthcheck commands live in the compose files.
       - name: compose 档案有效

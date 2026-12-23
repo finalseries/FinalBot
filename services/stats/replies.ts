@@ -1,5 +1,5 @@
 import type { Json } from '../types.ts';
-const { AttachmentBuilder, EmbedBuilder, MessageFlags, PermissionFlagsBits, escapeMarkdown }: typeof import('discord.js') = require('discord.js');
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, PermissionFlagsBits, escapeMarkdown }: typeof import('discord.js') = require('discord.js');
 const { adminApiEnabled, statsRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 const { drawDailyChart }: import('./chart.ts').Api = require('./chart.ts');
 const { formatCount }: import('./counters.ts').Api = require('./counters.ts');
@@ -85,6 +85,14 @@ function overviewEmbed(title: string, data: Json) {
 
 const chartFile = (data: Json) => new AttachmentBuilder(drawDailyChart(data.daily), { name: 'stats.png', description: '每日讯息数与语音时数' });
 
+// The web page (web.ts) only opens for people who manage the server, so only they are shown the way.
+function webLink({ guildId, memberPermissions }: GuildInteraction) {
+	const site = process.env.WEB_PUBLIC_URL?.replace(/\/+$/, '');
+	if (!site || !memberPermissions.has(PermissionFlagsBits.ManageGuild)) return [];
+	const button = new ButtonBuilder().setLabel('在网页看').setStyle(ButtonStyle.Link).setURL(`${site}/servers/${guildId}`);
+	return [new ActionRowBuilder<import('discord.js').ButtonBuilder>().addComponents(button)];
+}
+
 async function replyServer(interaction: GuildInteraction, days: number) {
 	const { guild } = interaction;
 	const data = await statsRequest('GET', `/guilds/${guild.id}/overview?days=${days}`);
@@ -104,7 +112,7 @@ async function replyServer(interaction: GuildInteraction, days: number) {
 	if (members.joins !== null || members.leaves !== null) {
 		embed.addFields({ name: '进出', value: `加入 ${formatCount(members.joins ?? 0)}\n离开 ${formatCount(members.leaves ?? 0)}`, inline: true });
 	}
-	await interaction.editReply({ embeds: [embed], files: [chartFile(data)], allowedMentions: NO_PINGS });
+	await interaction.editReply({ embeds: [embed], files: [chartFile(data)], components: webLink(interaction), allowedMentions: NO_PINGS });
 }
 
 async function replyUser(interaction: GuildInteraction, days: number) {

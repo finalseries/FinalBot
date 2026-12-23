@@ -84,11 +84,11 @@ function fakeGuild(extra = {}) {
 	return guild;
 }
 
-function fakeInteraction(guild, { sub, group = null, options = {}, member = {} }) {
+function fakeInteraction(guild, { sub, group = null, options = {}, member = {}, permissions = none }) {
 	const sent = [];
 	const user = { id: '300000000000000001', bot: false, displayName: 'Ann', displayAvatarURL: () => null };
 	return {
-		sent, guild, guildId: G, user,
+		sent, guild, guildId: G, user, memberPermissions: permissions,
 		member: { id: user.id, displayName: 'Ann', displayAvatarURL: () => null, ...member },
 		channel: guild.channels.cache.get(TEXT),
 		inCachedGuild: () => true,
@@ -165,6 +165,20 @@ test('the server overview shows totals, the change and a chart', async () => {
 	assert.deepEqual(fields, { 讯息: '120 则\n▲ 20%（比前 14 天）', 语音: '1.5 小时', 活跃的人: '3 人', 成员: '50 人（−2）', 在线: '平均 9\n最多 20' });
 	assert.equal(payload.files.length, 1);
 	assert.deepEqual(payload.allowedMentions, { parse: [] });
+});
+
+test('only server managers get the link to the web page, and only when there is one', async (t) => {
+	answers[`GET /guilds/${G}/overview`] = overview;
+	t.after(() => delete process.env.WEB_PUBLIC_URL);
+	const components = async (permissions) => {
+		const interaction = fakeInteraction(fakeGuild(), { sub: 'server', permissions });
+		await replies.executeStats(interaction);
+		return interaction.sent.at(-1)[1].components;
+	};
+	assert.deepEqual(await components(all), []);
+	process.env.WEB_PUBLIC_URL = 'https://bot.test/';
+	assert.deepEqual(await components(none), []);
+	assert.equal((await components(all))[0].toJSON().components[0].url, `https://bot.test/servers/${G}`);
 });
 
 test('hidden and deleted channels are not named in a public ranking', async () => {

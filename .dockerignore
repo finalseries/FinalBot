@@ -4,7 +4,8 @@ config.json
 .git
 .gitignore
 .vscode
-node_modules
+**/node_modules
+web/dist
 npm-debug.log*
 Dockerfile
 compose.yaml
