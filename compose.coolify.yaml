@@ -12,6 +12,13 @@ services:
         # Dynamic voice channel state and the movie recommender's data; survives rebuilds.
         volumes:
             - bot-data:/app/data
+        # The bot touches this file every 30 s while it is connected to Discord (host/gateway.ts).
+        healthcheck:
+            test: ['CMD-SHELL', 'find /tmp/finalbot-ready -mmin -2 | grep -q .']
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 60s
         environment: &bot_env
             DOPPLER_TOKEN: ${DOPPLER_TOKEN}
             XHS_API_URL: http://xhs-downloader:5556
@@ -27,6 +34,12 @@ services:
         restart: unless-stopped
         init: true
         command: ['node', 'line.js']
+        healthcheck:
+            test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8787/']
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
         # Coolify reads the proxy port from here (the image declares no EXPOSE).
         expose:
             - '8787'

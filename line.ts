@@ -16,7 +16,10 @@ const {
 	installConsoleCapture,
 }: import('./services/adminApi.ts').Api = require('./services/adminApi.ts');
 
+const { installProcessHandlers, onShutdown, waitUntil }: import('./services/lifecycle.ts').Api = require('./services/lifecycle.ts');
+
 installConsoleCapture('line');
+installProcessHandlers();
 
 const channelSecret = process.env.LINE_CHANNEL_SECRET;
 const channelAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -259,10 +262,13 @@ app.use((error: Json, req: Json, res: Json, next: Json) => {
 
 startMediaCleanup();
 // Express 5 hands listen errors (e.g. EADDRINUSE, or EACCES on Windows-reserved ports) to the callback.
-app.listen(port, (error: Json) => {
+const server = app.listen(port, (error: Json) => {
 	if (error) {
 		console.error(`LINE bot could not listen on :${port}:`, error.code ?? error.message);
 		process.exit(1);
 	}
 	console.log(`LINE bot listening on :${port} (public URL ${publicUrl}, push fallback ${pushFallbackEnabled ? 'on' : 'off'})`);
 });
+// Media already published stays reachable until the running replies are out.
+onShutdown('drain', () => waitUntil(() => activeJobs === 0));
+onShutdown('disconnect', () => server.close());

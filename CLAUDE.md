@@ -43,10 +43,17 @@
 |---|---|
 | `npm run check` | 依次跑 `lint`、`typecheck`、`test`；push 前跑一次。GitHub Actions（`.github/workflows/`）每次 push 会在 Linux 上再跑一遍，并检查镜像能启动、有没有带进密钥；**Coolify 不等 CI**，部署后要看 CI 是不是绿的 |
 | `npm run dev` | 用 Doppler `dev` 配置同时启动 Discord bot、LINE bot、XHS-Downloader 和 Cloudflare tunnel |
-| `npm run deploy:dev` / `npm run deploy` | 注册 slash 指令（测试 / 稳定）。新增或修改指令定义后要跑 |
+| `npm run deploy:dev` / `npm run deploy` | 手动注册 slash 指令（测试 / 稳定）。bot 启动时会自动注册有变的定义，平常不用跑 |
 | `npm run docker:dev` / `npm run docker:release` | 用 buildx 构建并推 `:dev` / `:latest` 到 Docker Hub（`scripts/docker-publish.ts`）|
 
-改了程序要提醒用户重启 `npm run dev`；改了指令定义要提醒跑 deploy。测试时不要用正在运行的 bot token 另开一个实例。
+改了程序要提醒用户重启 `npm run dev`（改了指令定义也一样，启动时会自动注册）。测试时不要用正在运行的 bot token 另开一个实例。
+
+## 运行基础（错误、重启、断线）
+
+- **关机**：只有 `services/lifecycle.ts` 可以处理 SIGTERM／SIGINT 和结束进程。需要在结束前做事就 `onShutdown('stop' | 'drain' | 'disconnect' | 'flush', fn)`，不要另外 `process.on`。整个过程最多 9 秒（Docker 10 秒后强制结束）。
+- **互动**：按钮、菜单、指令都经过 `host/interactions.ts` 的一个监听器：出错会记录并回「执行时出错了」，每人 10 秒最多 5 个指令，重启中会说明。功能代码直接 `throw` 就好，不用自己再包一层回覆。
+- **连线**：`host/gateway.ts` 记录断线与重连；连着时每 30 秒更新 `/tmp/finalbot-ready`（compose 的 healthcheck 看它），离线满 10 分钟就结束进程，由 Docker 重开。
+- **指令注册**：bot 启动时，指令定义有变才自动注册（`host/registerCommands.ts`，纪录在 `data/registered-commands.json`）。
 
 ## 与 admin 对接
 

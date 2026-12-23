@@ -6,6 +6,8 @@ import type { AdminGroup, Dependency, Json, ParseEntry, Platform, VoiceSession }
 const util: typeof import('node:util') = require('node:util');
 const { AsyncLocalStorage }: typeof import('node:async_hooks') = require('node:async_hooks');
 
+const { onShutdown }: import('./lifecycle.ts').Api = require('./lifecycle.ts');
+
 // Keep the historical admin key until dependency rows and AI usage history migrate together.
 const ADMIN_PROJECT = 'yohaneowo-bot';
 const ADMIN_API_URL = (process.env.ADMIN_API_URL ?? '').replace(/\/+$/, '');
@@ -243,16 +245,8 @@ function installConsoleCapture(source: string) {
 			});
 		};
 	}
-	// Send what is queued before the process exits (docker stop / Ctrl+C), giving up after a few seconds.
-	for (const signal of ['SIGTERM', 'SIGINT']) {
-		process.once(signal, () => {
-			setTimeout(() => process.exit(0), REQUEST_TIMEOUT_MS).unref();
-			// The second flush sends anything logged while an earlier flush was in flight.
-			flushLogs()
-				.then(flushLogs)
-				.finally(() => process.exit(0));
-		});
-	}
+	// The second flush sends anything logged while an earlier flush was in flight.
+	onShutdown('flush', () => flushLogs().then(flushLogs));
 }
 
 // Movie state is authoritative in admin: unlike logs, failures must propagate.

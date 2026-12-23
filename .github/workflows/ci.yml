@@ -65,3 +65,18 @@ jobs:
           docker run -d --name line -p 8787:8787 -e LINE_CHANNEL_SECRET=ci -e LINE_CHANNEL_ACCESS_TOKEN=ci \
             -e LINE_PUBLIC_URL=https://example.com finalbot:ci node line.js
           curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { docker logs line; exit 1; }
+
+      - name: LINE bot 收到停止讯号后正常结束
+        run: |
+          docker exec line sh -c 'wget -q -O /dev/null http://127.0.0.1:8787/'
+          docker stop line
+          docker logs line
+          test "$(docker inspect -f '{{.State.ExitCode}}' line)" = 0
+
+      # The healthcheck commands live in the compose files.
+      - name: compose 档案有效
+        run: |
+          for file in compose.coolify.yaml compose.nas.yaml; do
+            DOPPLER_TOKEN=ci CLOUDFLARE_TUNNEL_TOKEN=ci docker compose -f "$file" config -q
+          done
+          docker run --rm --entrypoint sh finalbot:ci -ec 'touch /tmp/finalbot-ready; find /tmp/finalbot-ready -mmin -2 | grep -q .; touch -d "2020-01-01 00:00" /tmp/finalbot-ready; ! (find /tmp/finalbot-ready -mmin -2 | grep -q .)'

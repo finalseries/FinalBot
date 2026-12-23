@@ -16,6 +16,13 @@ services:
         # Dynamic voice channel state (/voice-hub); survives image updates.
         volumes:
             - bot-data:/app/data
+        # The bot touches this file every 30 s while it is connected to Discord (host/gateway.ts).
+        healthcheck:
+            test: ['CMD-SHELL', 'find /tmp/finalbot-ready -mmin -2 | grep -q .']
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 60s
         environment: &bot_env
             DOPPLER_TOKEN: ${DOPPLER_TOKEN:?Set DOPPLER_TOKEN in .env (Doppler finalbot / prd service token)}
             # Service addresses inside Docker stay here, not in Doppler.
@@ -37,6 +44,12 @@ services:
         restart: unless-stopped
         init: true
         command: ['node', 'line.js']
+        healthcheck:
+            test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8787/']
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
         environment: *bot_env
         networks: *bot_networks
         logging: *logging

@@ -151,3 +151,28 @@ test('while another link holds a download slot the extra retry is skipped; alone
 	assert.equal(await run('https://www.youtube.com/shorts/DDDDDDDDDDD').promise, true);
 	assert.equal(aloneRun.runs, 1, 'a single link may use the extra attempt');
 });
+
+test('a restart tells the chat about a link that is still being worked on', async () => {
+	const { finishActivePosts } = require('../services/mediaPost.ts');
+	await finishActivePosts(0);
+	let finish;
+	fakeMedia.impl = () => new Promise((resolve, reject) => {
+		finish = reject;
+	});
+	const edits = [];
+	const posting = postMedia({
+		url: 'https://youtu.be/abcdefghijk',
+		maxBytes: 1000,
+		update: async (payload) => edits.push(payload),
+		logContext: { source: 'auto' },
+	});
+	const before = reports.length;
+	await finishActivePosts(0);
+	assert.match(edits.at(-1).content, /重新启动/);
+	assert.match(reports[before].error_message, /interrupted/);
+	finish(new Error('killed'));
+	await posting;
+	const count = edits.length;
+	await finishActivePosts(0);
+	assert.equal(edits.length, count, 'a finished link is no longer tracked');
+});

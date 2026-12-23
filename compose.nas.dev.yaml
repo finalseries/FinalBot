@@ -15,6 +15,13 @@ services:
         # Dynamic voice channel state (/voice-hub); survives image updates.
         volumes:
             - bot-data:/app/data
+        # The bot touches this file every 30 s while it is connected to Discord (host/gateway.ts).
+        healthcheck:
+            test: ['CMD-SHELL', 'find /tmp/finalbot-ready -mmin -2 | grep -q .']
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 60s
         env_file:
             - .env
         environment: &xhs_env
@@ -31,6 +38,12 @@ services:
         restart: unless-stopped
         init: true
         command: ['node', 'line.js']
+        healthcheck:
+            test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8787/']
+            interval: 10s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
         env_file:
             - .env
         environment: *xhs_env

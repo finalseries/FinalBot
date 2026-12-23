@@ -225,7 +225,7 @@ pip install -U "yt-dlp[default,curl-cffi]"
 
 ```bash
 npm install
-npm run deploy:dev   # 注册 slash 命令（只在新增或修改命令时需要）
+npm run deploy:dev   # 手动注册 slash 命令（bot 启动时会自动注册有变的，平常不用跑）
 npm run dev          # 使用 Doppler dev 配置启动 Discord + LINE（含 tunnel）
 npm run check        # ESLint、类型检查、测试（push 前跑；GitHub Actions 也会跑）
 ```
@@ -255,7 +255,9 @@ NAS 上使用 `compose.nas.yaml`，它只拉镜像，不会构建。里面包含
 - 测试 tunnel 的路由（`line-dev.yohaneowo.com` → `host.docker.internal:8787`）不需要修改：compose 让 LINE bot 容器使用 `host.docker.internal` 这个别名，同一条路由在电脑和 NAS 上都能用。
 - **测试版在 NAS 上运行前，先停掉 Coolify 测试版及电脑上的 `npm run dev`**，因为三者共用测试 bot 的 token。
 
-注册稳定版的 slash 命令：`npm run deploy`。
+slash 命令的定义有变时，bot 启动会自动注册；要手动注册稳定版：`npm run deploy`。
+
+两个 bot 的容器都有健康检查：Discord bot 看是否连着 Discord，LINE bot 看网页服务有没有回应。Discord bot 离线满 10 分钟会自己结束，由 Docker 重开。
 
 ## 授权：社区版与商业版
 

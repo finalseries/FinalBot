@@ -4,6 +4,7 @@ const { downloadMedia, findSupportedSite, extractMediaUrls, isOnlyMediaUrls }: i
 const { postMediaBatch }: import('./mediaProgress.ts').Api = require('./mediaProgress.ts');
 const { reportParse, withLogSite }: import('./adminApi.ts').Api = require('./adminApi.ts');
 const { setBusyProbe }: import('./sites/chain.ts').Api = require('./sites/chain.ts');
+const { waitUntil }: import('./lifecycle.ts').Api = require('./lifecycle.ts');
 const { getFeature }: import('./botReport.ts').Api = require('./botReport.ts');
 
 const MAX_CONCURRENT_DOWNLOADS = 2;
@@ -19,6 +20,16 @@ let activeDownloads = 0;
 // Tells the retry logic (chain.ts) when both download slots are taken, so a failing link doesn't
 // keep a slot busy with extra attempts while other links are waiting.
 setBusyProbe(() => activeDownloads >= MAX_CONCURRENT_DOWNLOADS);
+
+// Links being worked on -> how to tell the chat that the bot restarts before it is done.
+const activePosts = new Set<() => Promise<unknown>>();
+
+// At shutdown: gives running posts a moment, then replaces the status of the others, which would otherwise
+// say "downloading" forever.
+async function finishActivePosts(timeoutMs?: number) {
+	if (await waitUntil(() => activePosts.size === 0, timeoutMs)) return;
+	await Promise.all([...activePosts].map((interrupt) => interrupt()));
+}
 
 function isMediaQueueFull() {
 	return activeDownloads >= MAX_CONCURRENT_DOWNLOADS;
@@ -140,6 +151,15 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 			...extra,
 		});
 
+	const interrupt = () => {
+		logResult('failed', { error_message: 'interrupted: the bot restarted' });
+		return setStatus({
+			content: `${linkLine(url, sharerId)}\n🔄 bot 重新启动，这条没处理完，请稍后再贴一次`,
+			allowedMentions: NO_MENTIONS,
+			flags: SUPPRESS_EMBEDS,
+		});
+	};
+	activePosts.add(interrupt);
 	activeDownloads += 1;
 	let media: DownloadedMedia | undefined;
 	try {
@@ -181,6 +201,7 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 	}
 	finally {
 		activeDownloads -= 1;
+		activePosts.delete(interrupt);
 		await media?.cleanup();
 	}
 }
@@ -267,6 +288,7 @@ async function autoParseMessage(message: import('discord.js').Message) {
 
 const api = {
 	autoParseMessage,
+	finishActivePosts,
 	INITIAL_STATUS,
 	isMediaQueueFull,
 	getGuildUploadLimitBytes,

@@ -5,9 +5,9 @@ require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
 // Require the necessary discord.js classes
 const cron: typeof import('node-cron') = require('node-cron');
-const { Client, Collection, Events, GatewayIntentBits, MessageFlags, Partials }: typeof import('discord.js') = require('discord.js');
+const { Client, Collection, Events, GatewayIntentBits, Partials }: typeof import('discord.js') = require('discord.js');
 const { getPortfolioSnapshot }: import('./services/portfolio.ts').Api = require('./services/portfolio.ts');
-const { autoParseMessage }: import('./services/mediaPost.ts').Api = require('./services/mediaPost.ts');
+const { autoParseMessage, finishActivePosts }: import('./services/mediaPost.ts').Api = require('./services/mediaPost.ts');
 const { createChannelStore, shouldAutoParse }: import('./services/autoParseChannels.ts').Api = require('./services/autoParseChannels.ts');
 const { setupVoiceHubs }: import('./services/voiceHubs.ts').Api = require('./services/voiceHubs.ts');
 const { setupVoiceLog }: import('./services/voiceLog.ts').Api = require('./services/voiceLog.ts');
@@ -33,6 +33,8 @@ const {
 	handleMagnetMessage,
 	handleMagnetButton,
 }: import('./services/magnetRelay.ts').Api = require('./services/magnetRelay.ts');
+
+const { installProcessHandlers, onShutdown, shutdown, isShuttingDown }: import('./services/lifecycle.ts').Api = require('./services/lifecycle.ts');
 
 installConsoleCapture('discord');
 
@@ -64,13 +66,21 @@ if (mediaAutoDownloadEnabled || magnetConfig.enabled) {
 }
 
 const { collectCommands }: import('./host/collectCommands.ts').Api = require('./host/collectCommands.ts');
+const { watchGateway }: import('./host/gateway.ts').Api = require('./host/gateway.ts');
+const { createInteractionHandler }: import('./host/interactions.ts').Api = require('./host/interactions.ts');
+const { syncCommands }: import('./host/registerCommands.ts').Api = require('./host/registerCommands.ts');
 const { commands, host } = collectCommands();
 for (const intent of host.intents) {
 	if (!clientIntents.includes(intent)) clientIntents.push(intent);
 }
 
 // Create a new client instance
-const client = new Client({ intents: clientIntents, partials: clientPartials });
+const client = new Client({
+	intents: clientIntents,
+	partials: clientPartials,
+	// Posts repeat text written by strangers: it must never ping @everyone or a role.
+	allowedMentions: { parse: ['users'], repliedUser: true },
+});
 client.autoParseChannels = createChannelStore();
 setupVoiceHubs(client);
 setupVoiceLog(client);
@@ -113,6 +123,9 @@ async function syncGuildsToAdmin() {
 // It makes some properties non-nullable.
 client.once(Events.ClientReady, async (readyClient) => {
 	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
+	if (process.env.GUILD_ID) {
+		syncCommands({ rest: readyClient.rest, clientId: readyClient.application.id, guildId: process.env.GUILD_ID, commands });
+	}
 	if (mediaAutoDownloadEnabled) {
 		console.log('Media link auto-download is enabled.');
 		console.log(`Media link auto-parse: ${client.autoParseChannels.size} subscribed channel(s).`);
@@ -153,11 +166,11 @@ client.on(Events.GuildDelete, (guild) => {
 
 if (mediaAutoDownloadEnabled) {
 	client.on(Events.MessageCreate, async (message) => {
-		if (message.author.bot) return;
+		if (message.author.bot || isShuttingDown()) return;
 		if (message.guildId) reportActivity('discord', message.guildId);
 		if (!shouldAutoParse(message, client.autoParseChannels)) return;
 
-		await autoParseMessage(message);
+		await autoParseMessage(message).catch((error) => console.warn('Auto-parse failed:', error.message));
 	});
 }
 
@@ -173,60 +186,33 @@ if (magnetConfig.enabled) {
 client.commands = new Collection();
 for (const command of commands) client.commands.set(command.data.name, command);
 
-client.on(Events.InteractionCreate, async (interaction) => {
-	if (interaction.isAutocomplete()) {
-		await interaction.client.commands
-			.get(interaction.commandName)
-			?.autocomplete?.(interaction)
-			.catch((error: Json) => console.warn(`Autocomplete for /${interaction.commandName} failed:`, error.message));
-		return;
-	}
-	if (await host.dispatch(interaction)) return;
-	if (interaction.isButton() && interaction.customId.startsWith('magnet:')) {
-		await handleMagnetButton(interaction, magnetConfig, magnetState).catch((error) =>
-			console.warn('Magnet button failed:', error.message),
-		);
-		return;
-	}
-	if (interaction.isButton() && interaction.customId.startsWith('movie:')) {
-		await handleFeedbackButton(interaction).catch((error) => console.warn('[movie] Feedback button failed:', error.message));
-		return;
-	}
-	if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith('pick:')) {
-		await handlePickInteraction(interaction).catch((error) => console.warn('[movie] Pick interaction failed:', error.message));
-		return;
-	}
-	if ((interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith('apick:')) {
-		await handleAnimePickInteraction(interaction).catch((error) => console.warn('[anime] Pick interaction failed:', error.message));
-		return;
-	}
-	if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
-	if (interaction.guildId) reportActivity('discord', interaction.guildId);
-	const command = interaction.client.commands.get(interaction.commandName);
+// Buttons and menus, by the prefix of their customId. (Plugins bring their own routes.)
+const isComponent = (prefix: string) => (interaction: import('discord.js').Interaction) =>
+	(interaction.isButton() || interaction.isStringSelectMenu()) && interaction.customId.startsWith(prefix);
+const routes = [
+	{ name: 'Magnet button', match: isComponent('magnet:'), handle: (interaction: Json) => handleMagnetButton(interaction, magnetConfig, magnetState) },
+	{ name: '[movie] Feedback button', match: isComponent('movie:'), handle: (interaction: Json) => handleFeedbackButton(interaction) },
+	{ name: '[movie] Pick', match: isComponent('pick:'), handle: (interaction: Json) => handlePickInteraction(interaction) },
+	{ name: '[anime] Pick', match: isComponent('apick:'), handle: (interaction: Json) => handleAnimePickInteraction(interaction) },
+];
+client.on(Events.InteractionCreate, createInteractionHandler({
+	commands: client.commands,
+	dispatch: host.dispatch,
+	routes,
+	onCommand: (interaction) => interaction.guildId && reportActivity('discord', interaction.guildId),
+	isShuttingDown,
+}));
 
-	if (!command) {
-		console.error(`No command matching ${interaction.commandName} was found.`);
-		return;
-	}
-
-	try {
-		await command.execute(interaction);
-	}
-	catch (error) {
-		console.error(error);
-		if (interaction.replied || interaction.deferred) {
-			await interaction.followUp({
-				content: 'There was an error while executing this command!',
-				flags: MessageFlags.Ephemeral,
-			});
-		}
-		else {
-			await interaction.reply({
-				content: 'There was an error while executing this command!',
-				flags: MessageFlags.Ephemeral,
-			});
-		}
-	}
+installProcessHandlers();
+const gateway = watchGateway(client, { onStuck: () => shutdown('offline too long', 1) });
+onShutdown('drain', finishActivePosts);
+onShutdown('disconnect', () => {
+	gateway.stop();
+	return client.destroy();
 });
+
 // Log in to Discord with your client's token
-client.login(process.env.TOKEN);
+client.login(process.env.TOKEN).catch((error) => {
+	console.error('Could not log in to Discord:', error);
+	shutdown('login failed', 1);
+});

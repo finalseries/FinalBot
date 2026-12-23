@@ -1,5 +1,6 @@
 const { Events }: typeof import('discord.js') = require('discord.js');
 const { adminApiEnabled, reportVoiceSession }: import('./adminApi.ts').Api = require('./adminApi.ts');
+const { onShutdown }: import('./lifecycle.ts').Api = require('./lifecycle.ts');
 const { isHub }: import('./voiceHubs.ts').Api = require('./voiceHubs.ts');
 
 // Records who was in which voice channel for the admin's 语音记录 page: one entry per continuous
@@ -82,13 +83,10 @@ function setupVoiceLog(client: import('discord.js').Client) {
 	if (!adminApiEnabled) return;
 	client.once(Events.ClientReady, () => openCurrentStays(client));
 	client.on(Events.VoiceStateUpdate, handleVoiceStateUpdate);
-	// adminApi's own SIGTERM/SIGINT handler sends the queue and exits; it sends whatever is queued
-	// while it runs, so the stays closed here still go out.
-	for (const signal of ['SIGTERM', 'SIGINT']) {
-		process.once(signal, () => {
-			for (const key of [...openStays.keys()]) close(key, 'restart');
-		});
-	}
+	// Runs before the logs are sent for the last time, so the stays closed here still go out.
+	onShutdown('stop', () => {
+		for (const key of [...openStays.keys()]) close(key, 'restart');
+	});
 }
 
 const api = {
