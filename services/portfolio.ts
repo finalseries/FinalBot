@@ -13,6 +13,9 @@ const EXCHANGE_MAP: Record<string, { envPrefix: string; inverseBalanceParams?: {
 
 type Exchange = import('ccxt').Exchange;
 
+// At least one exchange has its key.
+const portfolioEnabled = () => Object.values(EXCHANGE_MAP).some(({ envPrefix }) => process.env[`${envPrefix}_API_KEY`] && process.env[`${envPrefix}_SECRET`]);
+
 function safeNumber(value: unknown) {
 	const num = Number(value);
 	return Number.isFinite(num) ? num : 0;
@@ -693,6 +696,7 @@ function createPortfolioEmbed(snapshot: Json, title = '资产快照', avatarUrl?
 }
 
 const api = {
+	portfolioEnabled,
 	EXCHANGE_MAP,
 	getPortfolioSnapshot,
 	createPortfolioEmbed,

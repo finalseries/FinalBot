@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { NavLink, Outlet, useLocation, useOutletContext, useParams } from 'react-router';
 import { cn } from 'cn';
 import { RangePicker } from '@/components/range-picker';
+import { SourceLink } from '@/components/source-link';
 import { Notice } from '@/components/states';
 import { buttonVariants } from '@/components/ui/button';
 import type { Guild, Me } from '@/lib/api';
@@ -49,7 +50,7 @@ export function Server({ me }: { me: Me }) {
 			<motion.main key={pathname} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: 'easeOut' }}>
 				<Outlet context={guild} />
 			</motion.main>
-			<footer className="py-4 text-xs text-muted-foreground">日期与时间以台北时间计算；最近几分钟的活动会晚一点出现。</footer>
+			<footer className="py-4 text-xs text-muted-foreground">日期与时间以{me.timezone}计算；最近一分钟的活动会晚一点出现。<SourceLink url={me.sourceUrl} /></footer>
 		</div>
 	);
 }

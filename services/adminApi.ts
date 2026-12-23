@@ -250,7 +250,6 @@ function installConsoleCapture(source: string) {
 }
 
 // The parts of admin the bot reads from and depends on: unlike logs, failures must propagate.
-// The error carries the HTTP status, when there was an answer.
 // timeoutMs: longer for calls admin forwards to slow third parties (Trakt pages, the Wikimedia queue).
 function createRequest(prefix: string, name: string, failed: string) {
 	return async (method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<Json> => {
@@ -261,11 +260,7 @@ function createRequest(prefix: string, name: string, failed: string) {
 			signal: AbortSignal.timeout(timeoutMs),
 		});
 		const result = await response.json().catch(() => null);
-		if (!response.ok || !result?.success) {
-			const error: Error & { status?: number } = new Error(`${failed} (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-			error.status = response.status;
-			throw error;
-		}
+		if (!response.ok || !result?.success) throw new Error(`${failed} (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
 		return result.data;
 	};
 }
@@ -273,8 +268,6 @@ function createRequest(prefix: string, name: string, failed: string) {
 const movieRequest = createRequest('/movies', 'Movie storage', 'Movie storage request failed');
 // DotaHub's death-map DMs: admin finds the new ranked matches, the bot sends them.
 const dotaRequest = createRequest('/dota', 'DotaHub', 'DotaHub request failed');
-// Server statistics (services/stats/).
-const statsRequest = createRequest('/stats', 'Server statistics', 'Server statistics request failed');
 
 // AI calls through admin's gateway (Claude, Voyage): admin holds the keys and writes the AI call log.
 // Resolves to { status, body } — the provider's own status (null when unreachable) and answer.
@@ -294,7 +287,6 @@ const api = {
 	ADMIN_PROJECT,
 	movieRequest,
 	dotaRequest,
-	statsRequest,
 	aiGatewayRequest,
 	adminApiEnabled: enabled,
 	syncGroups,

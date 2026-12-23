@@ -33,6 +33,11 @@ test('global and server commands go to their own scope', async () => {
 	assert.deepEqual(calls, [['/applications/10/guilds/20/commands', ['ping']], ['/applications/10/commands', ['x']]]);
 });
 
+test('without a server of its own, only the global commands are registered', async () => {
+	await registerCommands({ ...base, guildId: undefined });
+	assert.deepEqual(calls, [['/applications/10/commands', ['x']]]);
+});
+
 test('registers at the first start and again only when something changed', async () => {
 	assert.equal(await syncCommands(base), true);
 	assert.equal(await syncCommands(base), false);

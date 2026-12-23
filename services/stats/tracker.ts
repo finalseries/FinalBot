@@ -1,19 +1,19 @@
 import type { Json } from '../types.ts';
 const { ActivityType, Events, GatewayIntentBits, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
-const { adminApiEnabled, statsRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 const { isShuttingDown, onShutdown }: import('../lifecycle.ts').Api = require('../lifecycle.ts');
 const { hubOfRoom, isHub }: import('../voiceHubs.ts').Api = require('../voiceHubs.ts');
 const { createCollector, VOICE }: import('./collector.ts').Api = require('./collector.ts');
 const { updateCounters }: import('./counters.ts').Api = require('./counters.ts');
 const { updateRoles }: import('./roles.ts').Api = require('./roles.ts');
+const { getStore }: import('./store.ts').Api = require('./store.ts');
 import type { VoicePresence } from './collector.ts';
 
 type Client = import('discord.js').Client;
 type Guild = import('discord.js').Guild;
 type VoiceState = import('discord.js').VoiceState;
 
-// Watches the servers that turned statistics on (/stats-admin on) and reports to the admin, which
-// keeps the numbers and each server's settings.
+// Watches the servers that turned statistics on (/stats-admin on). What it counts, and each server's
+// settings, are in store.ts.
 
 const TICK_MS = 60 * 1000;
 // Discord lets a channel be renamed twice in 10 minutes.
@@ -23,90 +23,16 @@ const ROLE_MS = 30 * TICK_MS;
 // Privileged intents: they must also be switched on in the Developer Portal, or the login fails.
 const membersIntent = process.env.STATS_MEMBERS_INTENT === 'true';
 const presenceIntent = process.env.STATS_PRESENCE_INTENT === 'true';
-const intents = adminApiEnabled
-	? [
-		GatewayIntentBits.GuildMessages,
-		GatewayIntentBits.GuildVoiceStates,
-		...(membersIntent ? [GatewayIntentBits.GuildMembers] : []),
-		...(presenceIntent ? [GatewayIntentBits.GuildPresences] : []),
-	]
-	: [];
+const intents = [
+	GatewayIntentBits.GuildMessages,
+	GatewayIntentBits.GuildVoiceStates,
+	...(membersIntent ? [GatewayIntentBits.GuildMembers] : []),
+	...(presenceIntent ? [GatewayIntentBits.GuildPresences] : []),
+];
 
-interface CounterConfig {
-	channelId: string;
-	kind: string;
-	template: string;
-	days: number;
-}
+const collector = createCollector({ save: (batch) => getStore().add(batch) });
 
-interface RoleConfig {
-	roleId: string;
-	metric: string;
-	threshold: number;
-	days: number;
-	permanent: boolean;
-}
-
-interface GuildConfig {
-	guildId: string;
-	enabled: boolean;
-	ignoredChannels: string[];
-	voiceExclude: number;
-	counters: CounterConfig[];
-	roles: RoleConfig[];
-}
-
-// null until the admin has answered once.
-let guilds: Map<string, GuildConfig> | null = null;
-let privateUsers = new Set<string>();
-// Bumped by every change made here, so a config read that started earlier doesn't undo it.
-let changes = 0;
-let configFailed = false;
-const collector = createCollector({ send: (batch) => statsRequest('POST', '/report', batch) });
-
-const guildConfig = (guildId: string) => guilds?.get(guildId) ?? null;
-const isOn = (guildId: string | null | undefined): guildId is string => Boolean(guildId && guilds?.get(guildId)?.enabled);
-const isLoaded = () => guilds !== null;
-const isPrivate = (userId: string) => privateUsers.has(userId);
-
-// The admin's answer to a change: in effect at once, without waiting for the next refresh.
-function saveConfig(config: GuildConfig) {
-	changes++;
-	guilds ??= new Map();
-	guilds.set(config.guildId, config);
-	if (!config.enabled) collector.forget(config.guildId);
-	return config;
-}
-
-function dropConfig(guildId: string) {
-	changes++;
-	guilds?.delete(guildId);
-	collector.forget(guildId);
-}
-
-function savePrivacy(userId: string, on: boolean) {
-	changes++;
-	if (on) privateUsers.add(userId);
-	else privateUsers.delete(userId);
-}
-
-async function refreshConfig() {
-	const before = changes;
-	let data: Json;
-	try {
-		data = await statsRequest('GET', '/config');
-	}
-	catch (error) {
-		// Asked every minute: one line per outage is enough. The last known settings stay in effect.
-		if (!configFailed) console.warn('[stats] Could not read the settings, trying again every minute:', error.message);
-		configFailed = true;
-		return;
-	}
-	configFailed = false;
-	if (changes !== before) return;
-	guilds = new Map(data.guilds.map((config: GuildConfig) => [config.guildId, config]));
-	privateUsers = new Set(data.privateUsers);
-}
+const isOn = (guildId: string | null | undefined): guildId is string => Boolean(guildId && getStore().isEnabled(guildId));
 
 function noteChannel(channel: import('discord.js').GuildBasedChannel) {
 	const everyone = channel.permissionsFor(channel.guild.roles.everyone);
@@ -121,11 +47,7 @@ function onMessage(message: import('discord.js').Message) {
 	collector.message(message.guildId, channel.id, message.author.id);
 	noteChannel(channel);
 	const { author, member } = message;
-	noteUser(message.guildId, author.id, member?.displayName ?? author.displayName, (member ?? author).displayAvatarURL({ size: 64 }));
-}
-
-function noteUser(guildId: string, userId: string, name: string, avatarUrl: string | null) {
-	if (!isPrivate(userId)) collector.user(guildId, userId, name, avatarUrl);
+	collector.user(message.guildId, author.id, member?.displayName ?? author.displayName, (member ?? author).displayAvatarURL({ size: 64 }));
 }
 
 function voicePresence(guild: Guild): VoicePresence[] {
@@ -151,7 +73,7 @@ function onVoice(oldState: VoiceState, newState: VoiceState) {
 	if (!isOn(guild.id)) return;
 	readVoice(guild);
 	if (!newState.channelId || oldState.channelId === newState.channelId || member?.user.bot) return;
-	if (member) noteUser(guild.id, member.id, member.displayName, member.displayAvatarURL({ size: 64 }));
+	if (member) collector.user(guild.id, member.id, member.displayName, member.displayAvatarURL({ size: 64 }));
 	const channel = guild.channels.cache.get(hubOfRoom(newState.channelId) ?? newState.channelId);
 	if (channel) noteChannel(channel);
 }
@@ -202,7 +124,6 @@ function every(intervalMs: number, job: () => Promise<unknown>) {
 }
 
 function startTracking(client: Client) {
-	if (!adminApiEnabled) return;
 	const guarded = <T extends unknown[]>(what: string, handler: (...args: T) => unknown) => (...args: T) => {
 		attempt(what, () => handler(...args));
 	};
@@ -214,22 +135,21 @@ function startTracking(client: Client) {
 	}
 
 	const tick = every(TICK_MS, async () => {
-		await refreshConfig();
 		for (const guild of watchedGuilds(client)) {
 			readVoice(guild);
 			if (presenceIntent) readActivities(guild);
 		}
-		await collector.flush();
+		await attempt('Storing the numbers', collector.flush);
 	});
 	const counters = every(COUNTER_MS, async () => {
 		for (const guild of watchedGuilds(client)) {
 			await attempt('Reading the member count', () => readSize(guild));
-			await attempt('Updating counters', () => updateCounters(guild, guildConfig(guild.id)!));
+			await attempt('Updating counters', () => updateCounters(guild, getStore().guildConfig(guild.id)!));
 		}
 	});
 	every(ROLE_MS, async () => {
 		for (const guild of watchedGuilds(client)) {
-			if (guildConfig(guild.id)!.roles.length) await attempt('Updating roles', () => updateRoles(guild));
+			if (getStore().guildConfig(guild.id)!.roles.length) await attempt('Updating roles', () => updateRoles(guild));
 		}
 	});
 	tick().then(counters);
@@ -246,13 +166,7 @@ const api = {
 	membersIntent,
 	presenceIntent,
 	startTracking,
-	guildConfig,
-	isLoaded,
-	isPrivate,
-	saveConfig,
-	dropConfig,
-	savePrivacy,
+	forget: collector.forget,
 };
 module.exports = api;
 export type Api = typeof api;
-export type { CounterConfig, GuildConfig, RoleConfig };

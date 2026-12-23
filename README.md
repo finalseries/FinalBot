@@ -1,6 +1,42 @@
 # FinalBot
 
-[FinalSeries](https://github.com/finalseries/finalbot) 的 Discord 与 LINE 机器人。
+可以自己架设的 Discord 与 LINE 机器人：解析影片链接、动态语音频道、服务器统计（含网页版）。开源，采用 [AGPL-3.0](#授权) 授权。
+
+最少只要一个 bot token 就能跑，其他功能填了设置才开启。介面文字目前只有中文。
+
+## 快速开始
+
+需要 [Docker](https://docs.docker.com/get-started/get-docker/)。
+
+1. 到 [Discord Developer Portal](https://discord.com/developers/applications) 按 **New Application**，在 **Bot** 页按 **Reset Token** 复制 token。
+2. 下载并填设置：
+
+   ```bash
+   git clone https://github.com/finalseries/finalbot.git
+   cd finalbot
+   cp .env.example .env    # 打开 .env，把 token 填进 TOKEN=
+   docker compose up -d --build
+   ```
+
+3. 用[邀请链接](#邀请链接)把 bot 加进服务器。
+4. 在服务器里试 `/x url:<影片链接>`，或用 `/stats-admin on` 开始统计。
+
+`docker compose logs finalbot` 会列出哪些功能开着、没开的缺什么设置（`[setup]` 开头的几行）。
+
+| 想要 | 怎么做 |
+|---|---|
+| 频道里贴链接就自动解析 | `MEDIA_AUTO_DOWNLOAD=true`，在 Portal 打开 Message Content Intent，再到频道用 `/auto-parse on` |
+| 统计网页 | 设好[网页的两个变量](#统计网页)，`docker compose --profile web up -d --build` |
+| 小红书链接 | 设 `XHS_API_URL`，`docker compose --profile xhs up -d` |
+| LINE bot | 见 [LINE](#line)，`docker compose --profile line up -d --build` |
+| `/portfolio` | 填 `GUILD_ID` 和交易所的只读 API key |
+
+- **改设置**：改完 `.env` 再跑一次 `docker compose up -d`（用了 `--profile` 的要一起带上）。
+- **更新**：`git pull`，再跑一次 `docker compose up -d --build`。
+- **备份**：资料都在 `bot-data` volume。先停掉再复制：`docker compose stop`，`docker compose cp finalbot:/app/data ./backup`，然后 `docker compose start`。
+- **不用 Docker**：见[开发](#开发)，装好需要的东西后 `npm ci --omit=dev`、`npm start`。
+
+**需要作者私人后台的功能**：电影推荐（`/movie`）、抽番（`/anime`）、DotaHub 通知、`/owner` 和运行日志上报，都要连到一个没有公开的后台（`ADMIN_API_URL`）。自己架设时这些指令不会出现，不影响其他功能。
 
 ## Discord 功能
 
@@ -30,7 +66,7 @@
 
   Instagram 的限制：有年龄或受众限制的内容需要登录才能看，bot 不登录，所以只显示封面并标注"无法下载影片"。Instagram 对未登录的请求有频率限制，短时间内解析太多会被暂时挡住。
 
-  小红书：App 分享出来的链接没有 `xsec_token`，网页版和 yt-dlp 都会被导到登录页。所以另外跑一个 XHS-Downloader 服务来取得笔记资料。它不需要登录，但没有 cookie 时影片只有 720p。NAS 上由 `compose.nas.yaml` 启动，开发时由 `npm run dev` 启动。
+  小红书：App 分享出来的链接没有 `xsec_token`，网页版和 yt-dlp 都会被导到登录页。所以另外跑一个 XHS-Downloader 服务来取得笔记资料。它不需要登录，但没有 cookie 时影片只有 720p。Docker 用 `--profile xhs` 启动，开发时由 `npm run dev` 启动。
 
   动图（X 的 GIF、实况图）：经 LinkHub 解析时优先发 LinkHub 转好的循环 GIF（Discord 里 mp4 只播一次），体积以剩余上传额度为上限；GIF 太大或转档失败就改发同一则的 mp4。普通影片仍发 mp4。
 
@@ -42,17 +78,17 @@
   有人进入入口，bot 会在同一个分类开一个「<名字> 的频道」（不限人数，权限跟随分类）并把人移过去；这个频道没人后 10 秒自动删除。
   不需要入口时直接删除那个频道即可。入口和临时频道记在 `data/voice-hubs.json`，bot 重启后会继续管理，离线期间空掉的频道也会在启动后删除。
 
-- **服务器统计**（要接上 admin；每个服务器默认关闭，有「管理服务器」权限的人用 `/stats-admin on` 开启）：记录每个频道、每个人每小时的讯息数和语音时间，以及服务器的成员数、在线数。**只有数量，不存讯息内容**。
+- **服务器统计**（每个服务器默认关闭，有「管理服务器」权限的人用 `/stats-admin on` 开启）：记录每个频道、每个人每小时的讯息数和语音时间，以及服务器的成员数、在线数。**只有数量，不存讯息内容**。资料存在 bot 自己的 `data/stats.db`（SQLite），不会送到别的地方。
   - `/stats server`、`user`、`channel`、`top`：总数、跟上一段时间比较、每日图表、排行，可选最近 1～365 天。非公开频道的名称不会出现在公开的排行里，它的统计只回给看得到那个频道的人。
   - `/stats privacy`：不想留下个人统计的人自己开，过去的资料也会并入服务器总数，无法还原。
   - `/stats-admin voice`、`ignore`：静音、拒听、独自一人、AFK 的语音时间要不要算（默认只排除 AFK），哪些频道不算；改了对过去的资料也生效。
   - `/stats-admin counter`：建立用频道名称显示数字的频道（成员、在线、语音中、讯息数、语音时数），每 10 分钟更新；删除频道就取消。
   - `/stats-admin role`：最近几天讯息或语音达标的人自动得到身分组，不再达标就收回（可设成不收回）。只收回 bot 自己发的；带管理权限的身分组不能用。每 30 分钟检查。
   - `/stats-admin off` 停止记录，`delete` 删除全部资料。
-  - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员与频道排行）。设好 `WEB_PUBLIC_URL` 等变量后，`/stats server` 会给管理员一个「在网页看」的按钮。目前只能看，设置仍用指令改。
-  - `/voice-hub` 开出来的临时频道算在入口频道头上；第一次开启时会把以前的语音停留记录算进来。
+  - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员与频道排行）。[设好](#统计网页)后，`/stats server` 会给管理员一个「在网页看」的按钮。目前只能看，设置仍用指令改。
+  - `/voice-hub` 开出来的临时频道算在入口频道头上。
 - **回报 bot 问题**（设了 `FEEDBACK_WEBHOOK_URL` 和 `FEEDBACK_WEBHOOK_SECRET` 才开启）：bot 发出的结果有问题时（空影片、发错片、解析失败、没回应），任何人都可以右键那条讯息 →「应用 → 回报 bot 问题」，或按失败讯息下的「回报」按钮，或用 `/report <链接>`，选症状、写几句话、选填截图。bot 回一个只有你看得到的编号，并把报告整理成固定格式（含你写的话与截图链接），经签章 webhook 交给 OpenBot。这一期只负责收件。
-- **电影推荐**：先到 [yohaneowo.com/connect/discord](https://yohaneowo.com/connect/discord) 用 Discord 登录（已经用 Google 登录着的会直接把 Discord 关联上去），再授权 Trakt 帐号、选观影地区建立观影档案；然后在 Discord 用 `/movie subscribe` 开启每日推荐。另外 `/movie recommend` 随时可以随机推荐一部你没看过的电影（可选类型、年代、最长片长），每天 3 部（含「换一部」）；按「想看」会加进你的 Trakt 想看列表，按「看过了」会检查你有没有评分，没有就请你当场打分并写进 Trakt。每天早上 10 点（台湾时间）：
+- **电影推荐**（需要作者的后台，自己架设时没有）：先到 [yohaneowo.com/connect/discord](https://yohaneowo.com/connect/discord) 用 Discord 登录（已经用 Google 登录着的会直接把 Discord 关联上去），再授权 Trakt 帐号、选观影地区建立观影档案；然后在 Discord 用 `/movie subscribe` 开启每日推荐。另外 `/movie recommend` 随时可以随机推荐一部你没看过的电影（可选类型、年代、最长片长），每天 3 部（含「换一部」）；按「想看」会加进你的 Trakt 想看列表，按「看过了」会检查你有没有评分，没有就请你当场打分并写进 Trakt。每天早上 10 点（台湾时间）：
   1. 之前以「即将上映」推荐过、现在上映了的电影，加进今天的提醒；
   2. 该地区正在上映、还没判断过的电影，用规则（类型兴趣、评分偏好、喜欢的导演与演员、口碑、热门度）排出最合适的几部；
   3. 新出现的即将上映电影也一样排名；
@@ -81,8 +117,8 @@
 | Guilds | 否 | 一直需要 | slash 命令、频道 |
 | Guild Voice States | 否 | 一直需要 | 知道谁在哪个语音频道（动态语音频道、服务器统计） |
 | **Message Content Intent** | ✅ | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 读取消息中的影片链接、磁力链接 |
-| Guild Messages / Direct Messages | 否 | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 接收群组与私信的消息事件 |
-| Guild Messages | 否 | 接上 admin 时 | 服务器统计：数讯息，读不到内容 |
+| Direct Messages | 否 | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 接收私信的消息事件 |
+| Guild Messages | 否 | 一直需要 | 服务器统计：数讯息，读不到内容 |
 | **Server Members Intent** | ✅ | `STATS_MEMBERS_INTENT=true` | 服务器统计：加入与离开的人数 |
 | **Presence Intent** | ✅ | `STATS_PRESENCE_INTENT=true` | 服务器统计：闲置与勿扰人数、大家玩的游戏 |
 
@@ -90,7 +126,7 @@
 
 > 只有带 ✅ 的特权 intent 需要在 Portal 手动打开，其他由代码自动申请。
 > 代码申请了特权 intent 但 Portal 没打开时，bot 会以 `Used disallowed intents` 登录失败。
-> 稳定版和测试版是两个不同的 Application，**要分别打开**。
+> 如果你有正式和测试两个 Application，**要分别打开**。
 
 ### 服务器权限（服务器设置 → 身份组 → bot 的身份组）
 
@@ -127,10 +163,9 @@ bot 无法读取两个用户之间的私信，所以那里只能由你主动触�
 
 1. 在 Developer Portal 打开 **Installation** 页面，在 Installation Contexts 勾选 **User Install**，并在 Default Install Settings 的 User Install 里加入 `applications.commands` scope。
 2. 用 Installation 页面上的链接安装，选择「添加到我的应用」。
-3. 执行 `npm run deploy`（或 `deploy:dev`）。`/auto-parse`（限服务器使用）、`/x` 和「解析链接」会注册成**全局命令**，`/portfolio` 等命令仍然只注册到 `GUILD_ID`。
-4. 在私信里右键含链接的消息，选择「应用 → 解析链接」，或输入 `/x`。回复双方都看得到。
+3. 在私信里右键含链接的消息，选择「应用 → 解析链接」，或输入 `/x`。回复双方都看得到。
 
-> Developer Portal → Bot 里的 **Public Bot** 建议关闭。否则任何人都能安装这个 app，并用你的 NAS 下载影片。
+> Developer Portal → Bot 里的 **Public Bot** 建议关闭。否则任何人都能安装这个 app，并用你的机器下载影片。
 
 ### 其他限制
 
@@ -146,7 +181,7 @@ LINE 不支持上传文件，只能由 LINE 从网址下载。所以 `line.ts` �
 - `/webhook`：接收 LINE 推送的消息，会验证签名；
 - `/media/<随机ID>/…`：对外提供下载好的影片和图片，24 小时后自动删除。
 
-这两个都通过 Cloudflare Tunnel 公开在 `https://line.yohaneowo.com`。
+这两个都要有公开的 https 网址，也就是 `LINE_PUBLIC_URL`。
 
 ### 和 Discord 版的差别
 
@@ -164,21 +199,20 @@ LINE 不支持上传文件，只能由 LINE 从网址下载。所以 `line.ts` �
 2. 在 [LINE Developers](https://developers.line.biz/console/) 打开这个 channel：
    - 在 Basic settings 复制 **Channel secret**；
    - 在 Messaging API 页面发行 **Channel access token**（long-lived）。
-3. 如果部署在 NAS，在 Cloudflare Zero Trust 的「Networks → Tunnels」建立 tunnel（类型选 cloudflared），复制 tunnel token。然后加一个 Public Hostname：`line.yohaneowo.com` → `http://line-bot:8787`。
-4. 在 Doppler 设置下表的 LINE 变量。NAS 的 `.env` 只放 `DOPPLER_TOKEN` 和 `CLOUDFLARE_TUNNEL_TOKEN`，用 `compose.nas.yaml` 启动。Coolify 使用共用 tunnel，经代理转发到 `line-bot` 的 8787 端口。
-5. 回到 LINE Developers 的 Messaging API 页面：
-   - Webhook URL 填 `https://line.yohaneowo.com/webhook`，打开 **Use webhook**，按 **Verify** 应该会显示成功。
+3. 准备一个转到 8787 端口的公开 https 网址，例如用 Cloudflare Tunnel 把 `line.example.com` 指到 `http://localhost:8787`，或用自己的反向代理。
+4. 在 `.env` 设置 `LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN` 和 `LINE_PUBLIC_URL`，执行 `docker compose --profile line up -d --build`。
+5. 回到 LINE Developers 的 Messaging API 页面，Webhook URL 填 `<LINE_PUBLIC_URL>/webhook`，打开 **Use webhook**，按 **Verify** 应该会显示成功。
 6. 把官方帐号加为好友，再邀请进群组。
 
 ### 本机测试
 
 `npm run dev` 会同时启动 Discord bot、Cloudflare tunnel 和 LINE bot，并**自动把 LINE 的 Webhook URL 设好、验证通过**。需要先打开 Docker Desktop，因为 tunnel 是在 Docker 里跑的。
 
-tunnel 有两种模式，由 Doppler 的 `dev` 配置决定：
+tunnel 有两种模式：
 
-| `dev` 配置 | 公开网址 |
+| 设置 | 公开网址 |
 |---|---|
-| 有 `CLOUDFLARE_TUNNEL_TOKEN` | 固定网址，例如 `line-dev.yohaneowo.com`，就是 `LINE_PUBLIC_URL`。在 Cloudflare 建一个测试用的 tunnel，Public Hostname 指向 `http://host.docker.internal:8787` |
+| 有 `CLOUDFLARE_TUNNEL_TOKEN` | 固定网址，就是 `LINE_PUBLIC_URL`。在 Cloudflare 建一个测试用的 tunnel，Public Hostname 指向 `http://host.docker.internal:8787` |
 | 没有 | 临时网址 `https://xxxx.trycloudflare.com`，每次启动都不同，自动当作 `LINE_PUBLIC_URL` 使用 |
 
 > 测试版和稳定版要用**不同的 LINE channel**（和 Discord 一样分成两个 bot）。dev 脚本会改写 channel 的 Webhook URL，共用同一个 channel 的话，正式环境会被导到你的电脑。
@@ -187,15 +221,16 @@ tunnel 有两种模式，由 Doppler 的 `dev` 配置决定：
 
 ## 环境变量
 
-TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB / Trakt / Wikipedia 请求由 admin 代查（用量在 admin 的「接口管理 → 第三方接口」），Claude 与 Voyage 由 admin 的 AI 转发接口调用（记在「AI管理 → AI调用日志」）。Voyage 免费帐号每分钟约 1 万 token，新订阅者第一次要生成整份观看记录，可能要十几分钟。
+写在 `.env`（从 [`.env.example`](.env.example) 复制），或直接设成环境变量；两边都有时以环境变量为准。没填的功能就不开，不会报错。
 
-放在 Doppler 的 `finalbot` 项目：稳定版用 `prd`，Coolify 测试版用 `stg`，本机测试用 `dev`。npm 脚本都包在 `doppler run` 里；新电脑先 `doppler login`，再在本目录 `doppler setup`。
+**不要把 `.env` 提交到 git 或贴给别人**：拿到 token 的人就能控制你的 bot。
 
 | 变量 | 必填 | 说明 |
 |---|---|---|
 | `TOKEN` | ✅ | bot token |
-| `CLIENT_ID` | ✅ | Application ID，注册 slash 命令时使用 |
-| `GUILD_ID` | ✅ | slash 命令要注册到的服务器 |
+| `CLIENT_ID` | | Application ID。不填就从 token 算出来 |
+| `GUILD_ID` | | 你自己的服务器 ID。只给 `/portfolio`、`/ping`、`/user` 用：它们只注册到这个服务器，不填就没有 |
+| `TIMEZONE` | | 统计里「一天」从几点算起，例如 `Europe/London`，默认 `Asia/Taipei` |
 | `MEDIA_AUTO_DOWNLOAD` | | Discord 自动解析总开关；设为 `true` 后还要在频道用 `/auto-parse on` 订阅，需要 Message Content Intent |
 | `MAGNET_WEBHOOK_URL` / `MAGNET_WEBHOOK_SECRET` | | 两个都设了才开启磁力链接转交，只在**私信**生效：`services/magnetRelay.ts` 里内置的白名单用户（可用 `MAGNET_USER_IDS`，Discord 用户 ID 逗号分隔，覆盖内置名单）私信 bot 磁力链接时，bot 会查标题和大小，回一张带「确认／取消」按钮的卡片；按确认后才用签章 webhook 把链接交给 OpenBot（由 OpenBot 的助手加进 PikPak）。其他人、服务器里的磁力链接一律忽略。bot 本身不持有 PikPak 帐密，也不删原消息。同一个磁力 30 分钟内只转交一次，卡片 10 分钟没按就过期。需要 Message Content Intent |
 | `FEEDBACK_WEBHOOK_URL` / `FEEDBACK_WEBHOOK_SECRET` | | 两个都设了才开启「回报 bot 问题」；网址是 OpenBot 接收回报的 webhook，密钥用来签章，格式与磁力转交相同 |
@@ -209,19 +244,20 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 | `YTDLP_PATH` / `FFMPEG_PATH` | | 默认使用 PATH 里的 `yt-dlp` / `ffmpeg` |
 | `LINE_CHANNEL_SECRET` | LINE ✅ | LINE channel secret，用来验证 webhook 签名 |
 | `LINE_CHANNEL_ACCESS_TOKEN` | LINE ✅ | LINE channel access token（long-lived） |
-| `LINE_PUBLIC_URL` | LINE ✅ | LINE 下载影片和图片用的公开网址，例如 `https://line.yohaneowo.com` |
+| `LINE_PUBLIC_URL` | LINE ✅ | LINE 下载影片和图片用的公开网址，例如 `https://line.example.com` |
 | `LINE_PORT` | | 默认 `8787`（Windows 会保留 3000 附近的端口） |
 | `LINE_PUSH_FALLBACK` | | 默认开启；设为 `false` 时，reply 超时就放弃，不改用 push |
 | `LINE_MEDIA_DIR` | | 存放对外文件的目录，默认在系统暂存目录下 |
-| `XHS_API_URL` | | XHS-Downloader 的网址。NAS 的 compose 已经设好；开发时不设的话，`npm run dev` 会自动启动一个 |
+| `XHS_API_URL` | | XHS-Downloader 的网址，用 `--profile xhs` 启动时填 `http://xhs-downloader:5556`；开发时不设的话，`npm run dev` 会自动启动一个 |
 | `FFPROBE_PATH` | | 默认使用 PATH 里的 `ffprobe`，用来读取影片长度 |
-| `CLOUDFLARE_TUNNEL_TOKEN` | NAS | `compose.nas.yaml` 里的 cloudflared 会用到 |
-| `ADMIN_API_URL` | | yohaneowo-admin 后端的网址，例如 `http://localhost:8001`；设了才会把所在的服务器、群组、活动时间、解析与运行日志、资产快照和语音停留记录（谁在哪个语音频道待了多久）上报给后台 |
-| `ADMIN_API_TOKEN` | | 跟 admin 的 `BOT_API_TOKEN` 填同一个值 |
+| `CLOUDFLARE_TUNNEL_TOKEN` | | `npm run dev` 的固定 tunnel，见「本机测试」 |
+| `LINKHUB_API_URL` / `LINKHUB_API_KEY` | | 作者的影片解析服务，没有公开。不设就直接用 bot 自己的解析 |
+| `ADMIN_API_URL` / `ADMIN_API_TOKEN` | | 作者的私人后台，没有公开。不设就没有电影、动漫、DotaHub、`/owner` 和运行日志上报 |
 | `STATS_MEMBERS_INTENT` / `STATS_PRESENCE_INTENT` | | 设为 `true` 才记录加入／离开人数、状态与游戏。要先在 Developer Portal 打开对应的特权 intent，否则 bot 登录失败 |
-| `WEB_PUBLIC_URL` | 网页 ✅ | 统计网页的公开网址，例如 `https://bot.yohaneowo.com`；本机是 `http://localhost:8788`。同时要在 Discord Developer Portal → OAuth2 → Redirects 加上 `<网址>/auth/callback` |
+| `WEB_PUBLIC_URL` | 网页 ✅ | 统计网页的公开网址，例如 `https://bot.example.com`；本机是 `http://localhost:8788` |
 | `DISCORD_CLIENT_SECRET` | 网页 ✅ | Developer Portal → OAuth2 的 Client Secret，网页登录用 |
-| `WEB_SESSION_SECRET` | 网页 ✅ | 加密登录 cookie 的随机字串，至少 32 个字元（例如 `openssl rand -hex 32`）；换掉就会让所有人重新登录 |
+| `WEB_SESSION_SECRET` | | 加密登录 cookie 的随机字串，至少 32 个字元。不填就自动产生一个存在 `DATA_DIR`；换掉就会让所有人重新登录 |
+| `SOURCE_URL` | | 统计网页下方「原始码」的链接，默认是本项目。改过程式码的话要换成你的 repo，见[授权](#授权) |
 | `WEB_PORT` | | 网页监听的端口，默认 `8788` |
 | `DOTA_SITE_URL` | | 仅用于 DotaHub 通知的死亡地图和比赛链接，例如 `https://dotahub.yohaneowo.com`。未设置或只含空白时沿用 `SITE_URL`（默认 `https://yohaneowo.com`） |
 | `MOVIE_AI_MODEL` | | 默认 `claude-sonnet-5-5`；想省钱可以改成 `claude-haiku-4-5-20251001`（判断较不稳定） |
@@ -229,59 +265,46 @@ TMDB、Trakt、Anthropic、Voyage 的 key 都不在这里：电影功能的 TMDB
 | `MOVIE_CRON` / `MOVIE_TIMEZONE` | | 每天检查的时间，默认 `0 10 * * *`、`Asia/Taipei` |
 | `MOVIE_MAX_PER_DAY` | | 已上映与即将上映各自每天最多推荐几部，默认 `3` |
 | `MOVIE_LANGUAGE` | | TMDB 片名与简介的语言，默认 `zh-TW` |
-| `DATA_DIR` | | 存放需要保留的资料（动态语音频道、电影推荐），默认是项目下的 `data/`。Docker 里是 `/app/data`，由 compose 的 `bot-data` volume 保存 |
+| `DATA_DIR` | | 存放需要保留的资料（统计、动态语音频道、自动解析订阅），默认是项目下的 `data/`。Docker 里是 `/app/data`，由 compose 的 `bot-data` volume 保存 |
 
-## 开发（测试 bot，`develop` 分支）
+`DOTA_SITE_URL` 和 `MOVIE_` 开头的变量只有接上作者后台时才有用。
 
-> 测试 bot 现在跟稳定版一样跑在 Coolify 上：push `develop` 就会自动部署 `finalbot-dev`（Doppler `stg`，LINE webhook 在 `https://line-dev.yohaneowo.com/webhook`）。本机用下面的方式跑之前，要先在 Coolify 停掉 `finalbot-dev`，否则同一个 token 会有两个实例。
+### 统计网页
 
-本机需要 Node 22.18+、ffmpeg，以及带 curl-cffi 的 yt-dlp（TikTok 需要模拟浏览器，否则会被拦截）：
+1. 在 Developer Portal 的 **OAuth2** 页复制 **Client Secret**，填进 `DISCORD_CLIENT_SECRET`。
+2. 填 `WEB_PUBLIC_URL`。只在自己电脑看就填 `http://localhost:8788`；要给别的管理员看，填公开的 https 网址，并用反向代理或 tunnel 转到 8788 端口。
+3. 同一个 OAuth2 页的 **Redirects** 加上 `<WEB_PUBLIC_URL>/auth/callback`。
+4. `docker compose --profile web up -d --build`，打开网址，用 Discord 登录。
+
+只有服务器拥有者，和有「管理员」或「管理服务器」权限的人看得到那个服务器的统计。
+
+## 开发
+
+需要 Node 22.18+、ffmpeg，以及带 curl-cffi 的 yt-dlp（TikTok 需要模拟浏览器，否则会被拦截）：
 
 ```bash
 pip install -U "yt-dlp[default,curl-cffi]"
+npm ci
+cp .env.example .env   # 建议另外建一个测试用的 Application
+npm run dev:dc         # 只启动 Discord bot
+npm run check          # ESLint、类型检查、测试
 ```
 
-```bash
-npm install
-npm run deploy:dev   # 手动注册 slash 命令（bot 启动时会自动注册有变的，平常不用跑）
-npm run dev          # 使用 Doppler dev 配置启动 Discord + LINE（含 tunnel）
-npm run check        # ESLint、类型检查、测试（push 前跑；GitHub Actions 也会跑）
-```
+- `npm run dev` 另外启动 LINE bot、tunnel 和 XHS-Downloader（要开着 Docker）。
+- 统计网页：第一次先 `npm --prefix web ci`，再 `npm run dev:web`。
+- slash 命令的定义有变时，bot 启动会自动注册；`npm run deploy` 可以手动注册。
+- 同一个 token 不要同时跑两个 bot。
+- 程序怎么分布见[功能地图](docs/feature-map.md)，改完怎么验证见[验证说明](docs/verification.md)，作者自己的部署见 [docs/deployment.md](docs/deployment.md)。
 
-## 部署（稳定版，`main` 分支）
+## 授权
 
-Coolify 用 `compose.coolify.yaml` 从源码构建，稳定版应用名为 `finalbot`。Dockerfile 通过 `DOPPLER_TOKEN` 选择配置，不依赖本机的 Doppler 设置。
+Copyright (c) 2026 yohaneowo。开源，采用 [GNU AGPL v3.0](LICENSE)（`SPDX-License-Identifier: AGPL-3.0-only`）。以下是重点，正式内容以授权条款为准：
 
-NAS 和独立 Compose 的 Docker Hub 发布目标为 `yohane0w0/finalbot`。先确认对应标签已发布再拉取。镜像包含 yt-dlp 和 ffmpeg。从旧版本升级请先看[改名与回退步骤](docs/rename.md)。
+- 可以自由使用、修改、散布，商用也可以。
+- 照原样架设，不需要额外做什么。
+- **改过程式码再给别人用**（包括只是让别人用你架设的 bot 或网页），要让那些使用者拿得到你改过的完整原始码，同样采用 AGPL-3.0。把 `SOURCE_URL` 设成你的 repo，统计网页下方的「原始码」就会指过去；Discord 和 LINE 那边可以把链接写在 bot 的介绍里。
+- `.env` 里的设置和 token 不是原始码，不用公开。
 
-同一个 Docker Hub 仓库用 tag 区分版本：
+2026-12-24 以前的版本采用 PolyForm Noncommercial 1.0.0；从这一版起改为 AGPL-3.0。
 
-| tag | 内容 | 发布指令 | NAS 用的 compose |
-|---|---|---|---|
-| `latest` | `main`（稳定版） | `npm run docker:release`（在 `main` 分支执行） | `compose.nas.yaml` |
-| `dev` | `develop`（测试版） | `npm run docker:dev`（在 `develop` 分支执行） | `compose.nas.dev.yaml` |
-
-指令会用**当前工作目录的代码**来 build，所以执行前要先切到对应的分支。
-
-NAS 上使用 `compose.nas.yaml`，它只拉镜像，不会构建。里面包含 Discord bot、LINE bot、cloudflared 和 XHS-Downloader 四个服务。同一个文件夹的 `.env` 只放两项：`DOPPLER_TOKEN`（Doppler `prd` 配置的 service token，容器启动时用它拿其余设置）和 `CLOUDFLARE_TUNNEL_TOKEN`（cloudflared 是官方镜像，读不到 Doppler）。拉取新镜像后重启容器即可；在 Doppler 改了值也要重启 bot 容器。
-
-### NAS 上的测试版
-
-`compose.nas.dev.yaml` 和正式版的服务相同，但使用 `:dev` 镜像，容器名称都加上 `-dev`，可以和正式版同时运行。
-
-- 放在 NAS 上**另一个文件夹**，`.env` 填测试 bot 的设置（Doppler `dev` 配置的内容，`ADMIN_API_URL` 改成电脑的局域网地址），`CLOUDFLARE_TUNNEL_TOKEN` 用测试 tunnel 的 token。这个 compose 没设 `DOPPLER_TOKEN`，所以容器直接用 `.env`。
-- 测试 tunnel 的路由（`line-dev.yohaneowo.com` → `host.docker.internal:8787`）不需要修改：compose 让 LINE bot 容器使用 `host.docker.internal` 这个别名，同一条路由在电脑和 NAS 上都能用。
-- **测试版在 NAS 上运行前，先停掉 Coolify 测试版及电脑上的 `npm run dev`**，因为三者共用测试 bot 的 token。
-
-slash 命令的定义有变时，bot 启动会自动注册；要手动注册稳定版：`npm run deploy`。
-
-两个 bot 的容器都有健康检查：Discord bot 看是否连着 Discord，LINE bot 看网页服务有没有回应。Discord bot 离线满 10 分钟会自己结束，由 Docker 重开。
-
-## 授权：社区版与商业版
-
-原始码公开，采用 [PolyForm Noncommercial 1.0.0](LICENSE)（「原始码公开」授权，不是 OSI 定义的开源授权）：
-
-- **社区版（免费）**：个人学习、研究、兴趣专案、私人娱乐，以及慈善、教育、公共研究、政府等非营利机构使用，都可以免费使用、修改与散布（散布时要附上授权条款与 `Required Notice` 那一行）。
-- **商业版（需另行授权）**：任何商业用途——拿来赚钱、放进收费产品或服务、在公司业务中使用——都需要先取得商业授权。请在 GitHub 开 issue 联系作者。
-
-bot 调用的外部程式与服务（yt-dlp、ffmpeg、XHS-Downloader、Discord / LINE 平台，以及 admin 代查的 Trakt、TMDB 等接口）各有自己的授权与使用条款，不在本 repo 的授权范围内；Docker 镜像里附带的 yt-dlp、ffmpeg 依它们各自的授权散布。贡献须知与贡献者授权协议见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+bot 调用的外部程式与服务（yt-dlp、ffmpeg、XHS-Downloader、Discord / LINE 平台等）各有自己的授权与使用条款，不在本 repo 的授权范围内；Docker 镜像里附带的 yt-dlp、ffmpeg 依它们各自的授权散布。想贡献见 [CONTRIBUTING.md](CONTRIBUTING.md)。

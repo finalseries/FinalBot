@@ -1,20 +1,21 @@
 # 服务器统计网页版
 
-状态：**第一版（只能看）已完成，还没上线**（2026-12-24）。资料由 bot 收集、存在 admin（见[功能地图](feature-map.md)的「服务器统计」）。功能参考 Statbot 的公开文档，不用它的代码、文字、素材或品牌。
+状态：**第一版（只能看）已完成，还没上线**（2026-12-24）。资料由 bot 收集，存在自己的 `data/stats.db`（见[功能地图](feature-map.md)的「服务器统计」）。功能参考 Statbot 的公开文档，不用它的代码、文字、素材或品牌。
 
 ## 放在哪里
 
 就在这个 repo：它是 FinalBot 的一部分，跟 LINE bot 一样是自己的进程和容器。
 
 ```
-浏览器 ──▶ web.ts（Express，8788）──▶ admin /api/v1/bot/internal/stats
+浏览器 ──▶ web.ts（Express，8788）──▶ data/stats.db（SQLite，bot 每分钟写一次）
                  │
                  └──▶ Discord（登录、这个人管理哪些服务器）
 ```
 
 - `web/`：页面。React、Tailwind、shadcn（base-nova）、Motion、Recharts；有自己的 `package.json`，建置结果 `web/dist` 由 `web.ts` 提供。
-- `services/web/`：登录、权限、接口。没有资料库；登录状态放在使用者自己的加密 cookie 里（AES-256-GCM，HttpOnly，最多 7 天）。
-- 正式网址 `bot.yohaneowo.com`。
+- `services/web/`：登录、权限、接口。只读统计，不写；登录状态放在使用者自己的加密 cookie 里（AES-256-GCM，HttpOnly，最多 7 天）。
+- 时间都照 `TIMEZONE`（默认台北）。
+- 作者的正式网址 `bot.yohaneowo.com`。
 
 ## 谁能看
 
@@ -30,10 +31,10 @@
 | 要做的事 | 在哪里 |
 |---|---|
 | 加 redirect：`https://<网址>/auth/callback`（测试和稳定的 application 各自加） | Discord Developer Portal → OAuth2 |
-| `DISCORD_CLIENT_SECRET`、`WEB_SESSION_SECRET`、`WEB_PUBLIC_URL` | Doppler `stg`／`prd` |
+| `DISCORD_CLIENT_SECRET`、`WEB_PUBLIC_URL` | Doppler `stg`／`prd`（自己架设：`.env`，见 README「统计网页」） |
 | 把网域指到 `web` 服务的 8788 | Coolify（和 DNS） |
 
-少了任何一个变量，网页照样启动，只是写着「登录还没有设置好」。admin 要先上线（热力图的接口 `GET /guilds/{id}/heatmap` 在那边）。
+少了任何一个变量，网页照样启动，只是写着「登录还没有设置好」。`web` 要和 bot 挂同一个 `bot-data` volume。
 
 ## 接下来
 

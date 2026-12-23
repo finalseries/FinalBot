@@ -1,5 +1,7 @@
 import type { Json } from '../types.ts';
 const crypto: typeof import('node:crypto') = require('node:crypto');
+const fs: typeof import('node:fs') = require('node:fs');
+const path: typeof import('node:path') = require('node:path');
 
 // Who is signed in lives in the visitor's own cookie, encrypted, so the web page needs no database and
 // survives restarts. Nobody can read or change it without the secret (AES-256-GCM).
@@ -47,6 +49,23 @@ function readCookie(header: string | undefined, name: string) {
 	return undefined;
 }
 
-const api = { createSealer, readCookie };
+// WEB_SESSION_SECRET, or one made up at the first start and kept with the bot's other data.
+function sessionSecret(dataDir: string, given = process.env.WEB_SESSION_SECRET): string {
+	if (given) {
+		if (given.length < 32) throw new Error('WEB_SESSION_SECRET must be 32 characters or longer (or leave it out).');
+		return given;
+	}
+	const file = path.join(dataDir, 'web-session-secret');
+	fs.mkdirSync(dataDir, { recursive: true });
+	try {
+		fs.writeFileSync(file, crypto.randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 });
+	}
+	catch (error) {
+		if (error.code !== 'EEXIST') throw error;
+	}
+	return fs.readFileSync(file, 'utf8');
+}
+
+const api = { createSealer, readCookie, sessionSecret };
 module.exports = api;
 export type Api = typeof api;

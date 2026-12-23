@@ -9,7 +9,7 @@ services:
         build: .
         restart: unless-stopped
         init: true
-        # Dynamic voice channel state and the movie recommender's data; survives rebuilds.
+        # Statistics, dynamic voice channels and the movie recommender's data; survives rebuilds.
         volumes:
             - bot-data:/app/data
         # The bot touches this file every 30 s while it is connected to Discord (host/gateway.ts).
@@ -50,13 +50,16 @@ services:
             - default
             - coolify
 
-    # Server statistics web page (web.ts); Coolify routes the public hostname to port 8788. Until the
-    # sign-in settings exist in Doppler (README, WEB_PUBLIC_URL) it runs, but nobody can sign in.
+    # Server statistics web page (web.ts); Coolify routes the public hostname to port 8788. Reads the
+    # statistics the Discord bot writes to the shared volume. Until the sign-in settings exist in Doppler
+    # (README, WEB_PUBLIC_URL) it runs, but nobody can sign in.
     web:
         build: .
         restart: unless-stopped
         init: true
         command: ['node', 'web.ts']
+        volumes:
+            - bot-data:/app/data
         healthcheck:
             test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8788/healthz']
             interval: 10s

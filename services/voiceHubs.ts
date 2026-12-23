@@ -7,7 +7,7 @@ const { ChannelType, Events }: typeof import('discord.js') = require('discord.js
 // it gets a new voice channel of their own (no user limit) and is moved there. Those rooms are
 // deleted after staying empty for EMPTY_DELETE_MS.
 // Hub and room ids (with their guild ids) are kept in a JSON file so both survive restarts.
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
 const STORE_PATH = path.join(DATA_DIR, 'voice-hubs.json');
 const EMPTY_DELETE_MS = 10 * 1000;
 

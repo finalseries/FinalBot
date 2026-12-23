@@ -1,10 +1,10 @@
 import type { Json } from '../types.ts';
 const { PermissionFlagsBits: P, RESTJSONErrorCodes }: typeof import('discord.js') = require('discord.js');
-const { statsRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 const { isShuttingDown }: import('../lifecycle.ts').Api = require('../lifecycle.ts');
+const { getStore }: import('./store.ts').Api = require('./store.ts');
 
-// Roles for active members. The admin works out who earned one and who no longer does; the bot hands
-// them out, and only ever takes back a role it gave itself.
+// Roles for active members. store.ts works out who earned one and who no longer does; this hands them
+// out, and only ever takes back a role the bot gave itself.
 
 type Guild = import('discord.js').Guild;
 type Role = import('discord.js').Role;
@@ -73,18 +73,17 @@ async function updateRole(role: Role, { add, remove }: { add: string[]; remove: 
 	finally {
 		// Also when Discord refused halfway: what was given must be known, or it is never taken back.
 		if (granted.length || removed.length) {
-			await statsRequest('POST', `/guilds/${role.guild.id}/roles/${role.id}/grants`, { granted, removed });
+			getStore().saveGrants(role.guild.id, role.id, { granted, removed });
 		}
 	}
 }
 
 async function updateRoles(guild: Guild) {
 	for (const [key, until] of skipUntil) if (until <= Date.now()) skipUntil.delete(key);
-	const changes: { roleId: string; add: string[]; remove: string[] }[] = await statsRequest('GET', `/guilds/${guild.id}/role-changes`);
-	for (const change of changes) {
+	for (const change of getStore().roleChanges(guild.id)) {
 		const role = guild.roles.cache.get(change.roleId);
 		if (!role) {
-			await statsRequest('DELETE', `/guilds/${guild.id}/roles/${change.roleId}`);
+			getStore().removeRole(guild.id, change.roleId);
 			continue;
 		}
 		const problem = roleProblem(role);

@@ -4,13 +4,15 @@ const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { Routes }: typeof import('discord.js') = require('discord.js');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const { DATA_DIR }: import('../services/env.ts').Api = require('../services/env.ts');
+
 const STATE_FILE = path.join(DATA_DIR, 'registered-commands.json');
 
 interface Target {
 	rest: Pick<import('discord.js').REST, 'put'>;
 	clientId: string;
-	guildId: string;
+	// Without one, the commands meant for a single server are left out.
+	guildId?: string;
 	commands: BotCommand[];
 	log?: Log;
 }
@@ -26,7 +28,7 @@ function splitCommands(commands: BotCommand[]) {
 async function registerCommands({ rest, clientId, guildId, commands, log = console }: Target) {
 	const bodies = splitCommands(commands);
 	const names = (data: Json) => `${data.length}: ${data.map((command: Json) => command.name).join(', ')}`;
-	log.log(`Registered guild commands, ${names(await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: bodies.guild }))}`);
+	if (guildId) log.log(`Registered guild commands, ${names(await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: bodies.guild }))}`);
 	log.log(`Registered global commands, ${names(await rest.put(Routes.applicationCommands(clientId), { body: bodies.global }))}`);
 }
 

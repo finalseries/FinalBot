@@ -15,7 +15,7 @@ export function formatDuration(seconds: number) {
 	return `${hours} 小时 ${minutes % 60} 分`;
 }
 
-// Dates arrive as Taipei calendar days: read them as they are, in no other time zone.
+// Dates arrive as calendar days of the bot's own time zone: read them as they are, in no other one.
 export function formatDay(date: string, withWeekday = false) {
 	const day = new Date(`${date}T00:00:00Z`);
 	const text = `${day.getUTCMonth() + 1}/${day.getUTCDate()}`;

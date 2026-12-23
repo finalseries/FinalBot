@@ -17,7 +17,7 @@ function distDir() {
 	return dir;
 }
 
-// A running server with a stand-in for Discord and for the admin.
+// A running server with a stand-in for Discord and for the statistics.
 async function start(t, options = {}) {
 	const calls = [];
 	const discord = {
@@ -32,14 +32,19 @@ async function start(t, options = {}) {
 		revoke: async () => undefined,
 		...options.discord,
 	};
-	const statsRequest = async (method, url) => {
-		calls.push(`${method} ${url}`);
-		if (options.stats) return options.stats(url);
-		if (url === '/config') return { guilds: [{ guildId: '1', enabled: true }, { guildId: '2', enabled: false }, { guildId: '3', enabled: true }, { guildId: '9', enabled: true }] };
-		if (url.includes('/top')) return [{ id: 'c1', name: 'general', public: true, value: 5 }, { id: 'c2', name: 'secret-plans', public: false, value: 3 }];
-		return { url };
+	const read = (what, answer) => (...args) => {
+		calls.push([what, ...args].join(' '));
+		if (options.broken) throw new Error('database is locked');
+		return answer;
 	};
-	const app = createWebApp({ discord: options.noLogin ? null : discord, statsRequest, secret: SECRET, secure: true, distDir: distDir() });
+	const store = {
+		timezoneName: '台北时间',
+		enabledGuilds: () => ['1', '3', '9'],
+		overview: read('overview', { messages: 1 }),
+		heatmap: read('heatmap', { messages: [] }),
+		top: read('top', [{ id: 'c1', name: 'general', public: true, value: 5 }, { id: 'c2', name: 'secret-plans', public: false, value: 3 }]),
+	};
+	const app = createWebApp({ discord: options.noLogin ? null : discord, store, secret: SECRET, secure: true, distDir: distDir(), sourceUrl: 'https://code.test' });
 	const server = app.listen(0, '127.0.0.1');
 	await new Promise((resolve) => server.once('listening', resolve));
 	t.after(() => server.close());
@@ -126,13 +131,13 @@ test('numbers need a sign-in and a server the visitor manages', async (t) => {
 	assert.deepEqual(calls, []);
 	const { cookie } = await signIn(get);
 	assert.equal((await get('/api/guilds/1/overview?days=30', cookie)).status, 200);
-	assert.ok(calls.includes('GET /guilds/1/overview?days=30'));
+	assert.ok(calls.includes('overview 1 30'));
 	for (const id of ['2', '9', '404', '1%2F..%2F9']) assert.equal((await get(`/api/guilds/${id}/overview`, cookie)).status, 404, id);
 	assert.equal((await get('/api/guilds/1/overview?days=9999', cookie)).status, 400);
 	assert.equal((await get('/api/guilds/1/overview?days=7&days=14', cookie)).status, 400);
 	assert.equal((await get('/api/guilds/%/overview', cookie)).status, 400);
 	assert.equal((await get('/api/guilds/1/top/passwords', cookie)).status, 404);
-	assert.ok(calls.every((call) => !call.includes('/guilds/9') && !call.includes('/guilds/2/')));
+	assert.ok(calls.every((call) => call.split(' ')[1] === '1'));
 });
 
 test('hidden channels keep their name from managers who may not see them', async (t) => {
@@ -148,10 +153,9 @@ test('the same numbers are asked for once', async (t) => {
 	const { cookie } = await signIn(get);
 	await Promise.all([1, 2, 3].map(() => get('/api/guilds/1/heatmap', cookie)));
 	assert.equal(calls.filter((call) => call.includes('heatmap')).length, 1);
-	assert.equal(calls.filter((call) => call.includes('config')).length, 1);
 });
 
-test('when Discord ends the sign-in, so do we; when it or the admin is down, the visitor stays signed in', async (t) => {
+test('when Discord ends the sign-in, so do we; when something is down, the visitor stays signed in', async (t) => {
 	t.mock.method(console, 'warn', () => undefined);
 	const ended = await start(t, { discord: { guilds: async () => { throw new SignedOut('no'); } } });
 	const first = await signIn(ended.get);
@@ -159,9 +163,9 @@ test('when Discord ends the sign-in, so do we; when it or the admin is down, the
 	assert.equal(refused.status, 401);
 	assert.match(refused.headers.getSetCookie()[0], /^finalbot_session=;/);
 
-	const down = await start(t, { stats: async () => { throw Object.assign(new Error('Server statistics request failed: HTTP 400'), { status: 400 }); } });
+	const down = await start(t, { broken: true });
 	const second = await signIn(down.get);
-	const failed = await down.get('/api/me', second.cookie);
+	const failed = await down.get('/api/guilds/1/overview', second.cookie);
 	assert.equal(failed.status, 502);
 	assert.deepEqual(await failed.json(), { error: 'unavailable' });
 	assert.deepEqual(failed.headers.getSetCookie(), []);
@@ -179,7 +183,7 @@ test('signing out clears the cookie and gives the access back to Discord', async
 
 test('without the sign-in settings the page still opens and says so', async (t) => {
 	const { get } = await start(t, { noLogin: true });
-	assert.deepEqual(await (await get('/api/me')).json(), { user: null, loginReady: false, guilds: [] });
+	assert.deepEqual(await (await get('/api/me')).json(), { user: null, loginReady: false, guilds: [], timezone: '台北时间', sourceUrl: 'https://code.test' });
 	assert.equal((await get('/auth/login')).headers.get('location'), '/');
 	assert.equal((await get('/healthz')).status, 200);
 });

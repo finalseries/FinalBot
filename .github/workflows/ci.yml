@@ -105,4 +105,6 @@ jobs:
           for file in compose.coolify.yaml compose.nas.yaml; do
             DOPPLER_TOKEN=ci CLOUDFLARE_TUNNEL_TOKEN=ci docker compose -f "$file" config -q
           done
+          cp .env.example .env
+          docker compose --profile web --profile line --profile xhs config -q
           docker run --rm --entrypoint sh finalbot:ci -ec 'touch /tmp/finalbot-ready; find /tmp/finalbot-ready -mmin -2 | grep -q .; touch -d "2020-01-01 00:00" /tmp/finalbot-ready; ! (find /tmp/finalbot-ready -mmin -2 | grep -q .)'

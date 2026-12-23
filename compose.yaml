@@ -1,12 +1,15 @@
+# For running your own FinalBot: copy .env.example to .env, fill in TOKEN, then
+#   docker compose up -d --build
+# Add what you want besides the Discord bot: --profile web, --profile line, --profile xhs.
+# (compose.nas*.yaml and compose.coolify.yaml are the author's own deployments.)
 services:
     finalbot:
         build: .
-        # :latest is the stable (main) build, :dev the develop build (npm run docker:release / docker:dev).
         image: yohane0w0/finalbot:${IMAGE_TAG:-latest}
         container_name: finalbot
         restart: unless-stopped
         init: true
-        # Dynamic voice channel state (/voice-hub); survives image updates.
+        # Statistics, voice rooms and subscriptions; survives image updates.
         volumes:
             - bot-data:/app/data
         # The bot touches this file every 30 s while it is connected to Discord (host/gateway.ts).
@@ -16,13 +19,54 @@ services:
             timeout: 5s
             retries: 3
             start_period: 60s
-        env_file:
+        env_file: &env_file
             - .env
-        logging:
+        logging: &logging
             driver: json-file
             options:
                 max-size: 10m
                 max-file: '3'
+
+    # The statistics web page, http://localhost:8788. Reads the file the bot writes.
+    web:
+        profiles: [web]
+        build: .
+        image: yohane0w0/finalbot:${IMAGE_TAG:-latest}
+        restart: unless-stopped
+        init: true
+        command: ['node', 'web.ts']
+        ports:
+            - '8788:8788'
+        volumes:
+            - bot-data:/app/data
+        healthcheck:
+            test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1:8788/healthz']
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 30s
+        env_file: *env_file
+        logging: *logging
+
+    line-bot:
+        profiles: [line]
+        build: .
+        image: yohane0w0/finalbot:${IMAGE_TAG:-latest}
+        restart: unless-stopped
+        init: true
+        command: ['node', 'line.js']
+        ports:
+            - '8787:8787'
+        env_file: *env_file
+        logging: *logging
+
+    # Xiaohongshu lookups (https://github.com/JoeanAmier/XHS-Downloader). Internal only.
+    xhs-downloader:
+        profiles: [xhs]
+        image: joeanamier/xhs-downloader:latest
+        restart: unless-stopped
+        command: ['python', 'main.py', 'api']
+        logging: *logging
 
 volumes:
     bot-data:

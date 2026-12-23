@@ -1,4 +1,5 @@
 import type { Json } from './services/types.ts';
+require('./services/env.ts');
 // Node's fetch tries each of a host's addresses for only 250 ms; from the home network some hosts
 // behind Cloudflare take longer to connect (OpenDota about 280 ms), which failed every attempt.
 require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
@@ -34,6 +35,7 @@ const {
 	handleMagnetButton,
 }: import('./services/magnetRelay.ts').Api = require('./services/magnetRelay.ts');
 
+const { describeFeatures }: import('./services/features.ts').Api = require('./services/features.ts');
 const { installProcessHandlers, onShutdown, shutdown, isShuttingDown }: import('./services/lifecycle.ts').Api = require('./services/lifecycle.ts');
 
 installConsoleCapture('discord');
@@ -123,9 +125,8 @@ async function syncGuildsToAdmin() {
 // It makes some properties non-nullable.
 client.once(Events.ClientReady, async (readyClient) => {
 	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
-	if (process.env.GUILD_ID) {
-		syncCommands({ rest: readyClient.rest, clientId: readyClient.application.id, guildId: process.env.GUILD_ID, commands });
-	}
+	syncCommands({ rest: readyClient.rest, clientId: readyClient.application.id, guildId: process.env.GUILD_ID || undefined, commands });
+	for (const line of describeFeatures()) console.log(line);
 	if (mediaAutoDownloadEnabled) {
 		console.log('Media link auto-download is enabled.');
 		console.log(`Media link auto-parse: ${client.autoParseChannels.size} subscribed channel(s).`);
@@ -211,6 +212,7 @@ onShutdown('disconnect', () => {
 	return client.destroy();
 });
 
+if (!process.env.TOKEN) console.error('TOKEN is not set. Copy .env.example to .env and fill it in (see README).');
 // Log in to Discord with your client's token
 client.login(process.env.TOKEN).catch((error) => {
 	console.error('Could not log in to Discord:', error);

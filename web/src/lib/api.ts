@@ -12,6 +12,10 @@ export interface Me {
 	user: { id: string; name: string; avatar: string | null } | null;
 	loginReady: boolean;
 	guilds: Guild[];
+	// 台北时间, 英国时间…: what days and hours are counted in.
+	timezone: string;
+	// Where to find the code this server runs (AGPL-3.0, section 13).
+	sourceUrl: string;
 }
 
 export interface Overview {
@@ -83,7 +87,7 @@ async function readMe(): Promise<Me> {
 		return await read<Me>('/api/me');
 	}
 	catch (error) {
-		if (error instanceof ApiError && error.status === 401) return { user: null, loginReady: true, guilds: [] };
+		if (error instanceof ApiError && error.status === 401) return { user: null, loginReady: true, guilds: [], timezone: '', sourceUrl: '' };
 		throw error;
 	}
 }

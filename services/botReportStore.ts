@@ -10,7 +10,7 @@ const path: typeof import('node:path') = require('node:path');
 // - reports: what users submitted, with a ticket number.
 // The whole file is rewritten after every change (write to a temp file, then rename), so a crash never leaves
 // half a file. A write that fails is logged and the feature carries on in memory.
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
 const FILE_NAME = 'bot-reports.json';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULTS = {

@@ -1,7 +1,8 @@
 const { SlashCommandBuilder }: typeof import('discord.js') = require('discord.js');
-const { getPortfolioSnapshot, createPortfolioEmbed }: import('../../services/portfolio.ts').Api = require('../../services/portfolio.ts');
+const { getPortfolioSnapshot, createPortfolioEmbed, portfolioEnabled }: import('../../services/portfolio.ts').Api = require('../../services/portfolio.ts');
 
 module.exports = {
+	enabled: portfolioEnabled,
 	data: new SlashCommandBuilder()
 		.setName('portfolio')
 		.setDescription('Check total asset value across your exchange accounts.')

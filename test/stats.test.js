@@ -1,8 +1,10 @@
-// /stats, /stats-admin and the tracking behind them, against a stand-in for the admin's HTTP API.
-const { after, before, beforeEach, test } = require('node:test');
+// /stats, /stats-admin and the tracking behind them, with a real statistics file.
+const { after, beforeEach, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const http = require('node:http');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { Collection, Events, PermissionFlagsBits, PermissionsBitField } = require('discord.js');
 
 const G = '100000000000000001';
@@ -12,50 +14,29 @@ const VOICE_ROOM = '200000000000000003';
 const AFK = '200000000000000004';
 const ROLE = '400000000000000001';
 
-const requests = [];
-let answers = {};
-const server = http.createServer(async (request, response) => {
-	let body = '';
-	for await (const chunk of request) body += chunk;
-	const path = request.url.replace('/api/v1/bot/internal/stats', '');
-	requests.push({ method: request.method, path, body: body ? JSON.parse(body) : undefined });
-	const answer = answers[`${request.method} ${path.split('?')[0]}`];
-	const data = typeof answer === 'function' ? answer(path) : answer;
-	response.statusCode = data?.status ?? 200;
-	response.setHeader('content-type', 'application/json');
-	response.end(JSON.stringify(data?.status ? { success: false, msg: data.msg } : { success: true, data: data ?? {} }));
-});
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'finalbot-stats-'));
+const tracker = require('../services/stats/tracker.ts');
+const replies = require('../services/stats/replies.ts');
+const admin = require('../services/stats/admin.ts');
+const counters = require('../services/stats/counters.ts');
+const roles = require('../services/stats/roles.ts');
+const { getStore } = require('../services/stats/store.ts');
 
-let tracker, replies, admin, counters, roles;
-before(async () => {
-	await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-	process.env.ADMIN_API_URL = `http://127.0.0.1:${server.address().port}`;
-	process.env.ADMIN_API_TOKEN = 'test';
-	tracker = require('../services/stats/tracker.ts');
-	replies = require('../services/stats/replies.ts');
-	admin = require('../services/stats/admin.ts');
-	counters = require('../services/stats/counters.ts');
-	roles = require('../services/stats/roles.ts');
-});
 after(() => {
-	server.closeAllConnections();
-	server.close();
+	getStore().close();
+	fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
 });
 
-const config = (extra) => ({ guildId: G, enabled: true, ignoredChannels: [], voiceExclude: 8, counters: [], roles: [], ...extra });
-const overview = {
-	days: 14, since: '2026-01-01T00:00:00Z', messages: 120, voiceSeconds: 5400, activeUsers: 3,
-	previous: { messages: 100, voiceSeconds: 0 },
-	daily: [{ date: '2026-12-24', messages: 120, voiceSeconds: 5400 }],
-	ranks: { messages: 2, voice: null },
-	members: { count: 50, change: -2, onlineAverage: 9, onlinePeak: 20, joins: null, leaves: null },
-};
+const ANN = '300000000000000001';
+const HIDDEN_USER = '300000000000000009';
+const add = (rows) => getStore().add({ messages: [], voice: [], activities: [], members: [], users: [], channels: [], ...rows });
+const now = () => Math.floor(Date.now() / 3600000);
+const said = (count, { user = ANN, channel = TEXT, ago = 0 } = {}) => ({ guildId: G, hour: now() - ago, channelId: channel, userId: user, count });
 
 beforeEach(() => {
-	requests.length = 0;
-	answers = {};
-	tracker.saveConfig(config());
-	tracker.savePrivacy('300000000000000009', false);
+	getStore().deleteGuild(G);
+	getStore().turnOn(G);
+	getStore().setPrivate(HIDDEN_USER, false);
 });
 
 const all = new PermissionsBitField(PermissionsBitField.All);
@@ -109,21 +90,18 @@ const lastText = (interaction) => {
 	return typeof payload === 'string' ? payload : payload.content;
 };
 
-test('messages and voice reach the admin, without bots, system messages or content', async () => {
+test('messages are counted without bots, system messages or content', async () => {
 	const client = new EventEmitter();
 	const guild = fakeGuild();
 	client.guilds = { cache: new Collection([[G, guild]]), fetch: async () => guild };
 	guild.client = client;
-	answers['GET /config'] = { guilds: [config()], privateUsers: ['300000000000000009'] };
-
-	const voice = (id, channelId, extra) => guild.voiceStates.cache.set(id, { id, channelId, guild, mute: false, deaf: false, member: { id, displayName: id, user: { bot: false }, displayAvatarURL: () => null }, ...extra });
-	voice('300000000000000001', VOICE_ROOM, { mute: true });
+	getStore().setPrivate(HIDDEN_USER, true);
 	const { tick } = tracker.startTracking(client);
 	await tick();
 
 	const message = (extra) => ({
 		guildId: G, inGuild: () => true, content: 'secret words', system: false, webhookId: null,
-		author: { id: '300000000000000001', bot: false, displayName: 'Ann', displayAvatarURL: () => null },
+		author: { id: ANN, bot: false, displayName: 'Ann', displayAvatarURL: () => null },
 		member: null, channel: guild.channels.cache.get(TEXT), ...extra,
 	});
 	client.emit(Events.MessageCreate, message());
@@ -132,43 +110,74 @@ test('messages and voice reach the admin, without bots, system messages or conte
 	client.emit(Events.MessageCreate, message({ webhookId: '1' }));
 	client.emit(Events.MessageCreate, message({ author: { id: '2', bot: true } }));
 	client.emit(Events.MessageCreate, message({ guildId: '999' }));
-	client.emit(Events.MessageCreate, message({ author: { id: '300000000000000009', bot: false, displayName: 'Hidden', displayAvatarURL: () => null } }));
+	client.emit(Events.MessageCreate, message({ author: { id: HIDDEN_USER, bot: false, displayName: 'Hidden', displayAvatarURL: () => null } }));
 	await new Promise((resolve) => setImmediate(resolve));
 	await tick();
 
-	const reports = requests.filter(({ path }) => path === '/report').map(({ body }) => body);
-	const messages = reports.flatMap((report) => report.messages ?? []);
-	assert.deepEqual(messages.map(({ userId, channelId, count }) => [userId, channelId, count]), [['300000000000000001', TEXT, 2], ['300000000000000009', TEXT, 1]]);
-	assert.deepEqual(reports.flatMap((report) => report.users ?? []).map(({ name }) => name), ['Ann']);
-	assert.doesNotMatch(JSON.stringify(reports), /secret words|Hidden/);
+	assert.equal(getStore().overview(G, 7).messages, 3);
+	assert.deepEqual(getStore().top(G, 'message_users', 7, 10), [{ id: ANN, name: 'Ann', avatarUrl: null, value: 2 }]);
+	assert.deepEqual(getStore().top(G, 'message_channels', 7, 10), [{ id: TEXT, name: 'general', public: true, value: 3 }]);
+	const file = fs.readdirSync(process.env.DATA_DIR).map((name) => fs.readFileSync(path.join(process.env.DATA_DIR, name), 'latin1')).join('');
+	assert.ok(file.includes('general'));
+	assert.doesNotMatch(file, /secret words|Hidden/);
 });
 
-test('an admin that is away is mentioned once, and the last settings stay', async (t) => {
+test('a disk that refuses once loses nothing', async (t) => {
 	const warn = t.mock.method(console, 'warn', () => undefined);
 	const client = new EventEmitter();
 	client.guilds = { cache: new Collection() };
-	answers['GET /config'] = { status: 503, msg: 'away' };
+	const guild = fakeGuild();
 	const { tick } = tracker.startTracking(client);
 	await tick();
+	const broken = t.mock.method(getStore(), 'add', () => {
+		throw new Error('disk full');
+	});
+	client.emit(Events.MessageCreate, {
+		guildId: G, inGuild: () => true, system: false, webhookId: null, member: null, channel: guild.channels.cache.get(TEXT),
+		author: { id: ANN, bot: false, displayName: 'Ann', displayAvatarURL: () => null },
+	});
+	await new Promise((resolve) => setImmediate(resolve));
 	await tick();
-	assert.equal(warn.mock.callCount(), 1);
-	assert.equal(requests.filter(({ path }) => path === '/config').length, 2);
-	assert.equal(tracker.guildConfig(G).enabled, true);
+	assert.match(warn.mock.calls.at(-1).arguments.join(' '), /disk full/);
+	broken.mock.restore();
+	await tick();
+	assert.equal(getStore().overview(G, 7).messages, 1);
 });
 
-test('the server overview shows totals, the change and a chart', async () => {
-	answers[`GET /guilds/${G}/overview`] = overview;
+test('the server overview shows the totals and a chart', async () => {
+	add({
+		messages: [said(100), said(20, { user: '3' })],
+		voice: [{ guildId: G, hour: now(), channelId: VOICE_ROOM, userId: '4', state: 0, seconds: 5400 }],
+		members: [{ guildId: G, hour: now() - 1, members: 52, online: 20 }, { guildId: G, hour: now(), members: 50, online: 10 }],
+	});
 	const interaction = fakeInteraction(fakeGuild(), { sub: 'server' });
 	await replies.executeStats(interaction);
 	const [, payload] = interaction.sent.at(-1);
-	const fields = Object.fromEntries(payload.embeds[0].toJSON().fields.map(({ name, value }) => [name, value]));
-	assert.deepEqual(fields, { 讯息: '120 则\n▲ 20%（比前 14 天）', 语音: '1.5 小时', 活跃的人: '3 人', 成员: '50 人（−2）', 在线: '平均 9\n最多 20' });
+	const embed = payload.embeds[0].toJSON();
+	const fields = Object.fromEntries(embed.fields.map(({ name, value }) => [name, value]));
+	assert.deepEqual(fields, { 讯息: '120 则', 语音: '1.5 小时', 活跃的人: '3 人', 成员: '50 人（−2）', 在线: '平均 15\n最多 20' });
+	assert.match(embed.footer.text, /台北标准时间/);
 	assert.equal(payload.files.length, 1);
 	assert.deepEqual(payload.allowedMentions, { parse: [] });
 });
 
+test('a change is only shown when everything compared was counted', () => {
+	const long = { since: '2026-01-01T00:00:00Z', days: 14 };
+	assert.equal(replies.formatChange(120, 100, long), '\n▲ 20%（比前 14 天）');
+	assert.equal(replies.formatChange(50, 100, long), '\n▼ 50%（比前 14 天）');
+	assert.equal(replies.formatChange(50, 0, long), '');
+	assert.equal(replies.formatChange(120, 100, { since: new Date().toISOString(), days: 14 }), '');
+});
+
+test('somebody\'s own page shows their places and channels', async () => {
+	add({ messages: [said(5), said(9, { user: '3' })] });
+	const interaction = fakeInteraction(fakeGuild(), { sub: 'user' });
+	await replies.executeStats(interaction);
+	const fields = Object.fromEntries(interaction.sent.at(-1)[1].embeds[0].toJSON().fields.map(({ name, value }) => [name, value]));
+	assert.deepEqual(fields, { 讯息: '5 则\n第 2 名', 语音: '0 秒', 最常聊天的频道: `1. <#${TEXT}> · 5 则` });
+});
+
 test('only server managers get the link to the web page, and only when there is one', async (t) => {
-	answers[`GET /guilds/${G}/overview`] = overview;
 	t.after(() => delete process.env.WEB_PUBLIC_URL);
 	const components = async (permissions) => {
 		const interaction = fakeInteraction(fakeGuild(), { sub: 'server', permissions });
@@ -182,12 +191,11 @@ test('only server managers get the link to the web page, and only when there is 
 });
 
 test('hidden and deleted channels are not named in a public ranking', async () => {
-	answers[`GET /guilds/${G}/top`] = [
-		{ id: TEXT, name: 'general', public: true, value: 9 },
-		{ id: HIDDEN, name: 'staff', public: false, value: 8 },
-		{ id: '1', name: 'old-secret', public: false, value: 7 },
-		{ id: '2', name: 'old', public: true, value: 6 },
-	];
+	add({
+		messages: [said(9), said(8, { channel: HIDDEN }), said(7, { channel: '1' }), said(6, { channel: '2' })],
+		channels: [[TEXT, 'general', true], [HIDDEN, 'staff', false], ['1', 'old-secret', false], ['2', 'old', true]]
+			.map(([channelId, name, open]) => ({ guildId: G, channelId, name, public: open })),
+	});
 	const interaction = fakeInteraction(fakeGuild(), { sub: 'top', options: { type: 'message_channels' } });
 	await replies.executeStats(interaction);
 	const { description } = interaction.sent.at(-1)[1].embeds[0].toJSON();
@@ -196,48 +204,63 @@ test('hidden and deleted channels are not named in a public ranking', async () =
 });
 
 test('a hidden channel is only answered to whoever may see it, and only to them', async () => {
-	answers[`GET /guilds/${G}/overview`] = overview;
-	answers[`GET /guilds/${G}/top`] = [];
 	const guild = fakeGuild();
 	const allowed = fakeInteraction(guild, { sub: 'channel', options: { channel: guild.channels.cache.get(HIDDEN) } });
 	await replies.executeStats(allowed);
 	assert.ok(allowed.sent[0][1].flags);
+	assert.ok(allowed.sent.at(-1)[1].embeds);
 	const refused = fakeInteraction(guild, { sub: 'channel', options: { channel: { ...guild.channels.cache.get(HIDDEN), permissionsFor: () => none } } });
-	requests.length = 0;
 	await replies.executeStats(refused);
 	assert.match(lastText(refused), /看不到这个频道/);
-	assert.equal(requests.length, 0);
 });
 
-test('without tracking /stats says how to turn it on; private people have no page', async () => {
-	tracker.savePrivacy('300000000000000009', true);
-	const hidden = fakeInteraction(fakeGuild(), { sub: 'user', options: { user: { id: '300000000000000009', bot: false } } });
+test('without statistics /stats says how to turn them on; private people have no page', async () => {
+	getStore().setPrivate(HIDDEN_USER, true);
+	const hidden = fakeInteraction(fakeGuild(), { sub: 'user', options: { user: { id: HIDDEN_USER, bot: false } } });
 	await replies.executeStats(hidden);
 	assert.match(lastText(hidden), /隐私模式/);
-	tracker.dropConfig(G);
+	getStore().deleteGuild(G);
 	const interaction = fakeInteraction(fakeGuild(), { sub: 'server' });
 	await replies.executeStats(interaction);
 	assert.match(lastText(interaction), /stats-admin on/);
-	assert.equal(requests.length, 0);
+	await admin.executeStatsAdmin(fakeInteraction(fakeGuild(), { sub: 'on' }));
+	assert.equal(getStore().isEnabled(G), true);
+});
+
+test('/stats privacy is for whoever asks', async () => {
+	add({ messages: [said(5)] });
+	const interaction = fakeInteraction(fakeGuild(), { sub: 'privacy', options: { enabled: true } });
+	await replies.executeStats(interaction);
+	assert.match(lastText(interaction), /已开启隐私模式/);
+	assert.equal(getStore().isPrivate(ANN), true);
+	assert.deepEqual(getStore().top(G, 'message_users', 7, 10), []);
+	await replies.executeStats(fakeInteraction(fakeGuild(), { sub: 'privacy', options: { enabled: false } }));
+	assert.equal(getStore().isPrivate(ANN), false);
 });
 
 test('voice settings flip only the bits that were given', async () => {
-	answers[`PUT /guilds/${G}`] = () => config({ voiceExclude: requests.at(-1).body.voiceExclude });
 	const interaction = fakeInteraction(fakeGuild(), { sub: 'voice', options: { afk: true, alone: false } });
 	await admin.executeStatsAdmin(interaction);
-	assert.deepEqual(requests.at(-1).body, { voiceExclude: 4 });
 	assert.match(lastText(interaction), /语音不计入\*\*：独自一人\n/);
-	assert.equal(tracker.guildConfig(G).voiceExclude, 4);
+	assert.equal(getStore().guildConfig(G).voiceExclude, 4);
+});
+
+test('a channel can be ignored and counted again', async () => {
+	const ignore = (sub) => admin.executeStatsAdmin(fakeInteraction(fakeGuild(), { group: 'ignore', sub, options: { channel: { id: TEXT } } }));
+	await ignore('add');
+	await ignore('add');
+	assert.deepEqual(getStore().guildConfig(G).ignoredChannels, [TEXT]);
+	await ignore('remove');
+	assert.deepEqual(getStore().guildConfig(G).ignoredChannels, []);
 });
 
 test('deleting everything needs the server name', async () => {
 	const wrong = fakeInteraction(fakeGuild(), { sub: 'delete', options: { confirm: 'yes' } });
 	await admin.executeStatsAdmin(wrong);
-	assert.equal(requests.length, 0);
+	assert.ok(getStore().guildConfig(G));
 	const right = fakeInteraction(fakeGuild(), { sub: 'delete', options: { confirm: 'Test' } });
 	await admin.executeStatsAdmin(right);
-	assert.deepEqual(requests.map(({ method, path }) => [method, path]), [['DELETE', `/guilds/${G}`]]);
-	assert.equal(tracker.guildConfig(G), null);
+	assert.equal(getStore().guildConfig(G), null);
 });
 
 function fakeRole(guild, extra = {}) {
@@ -249,30 +272,28 @@ function fakeRole(guild, extra = {}) {
 	return role;
 }
 
-test('a role is refused when it has powers, or outranks whoever asks', async () => {
-	const powers = fakeGuild();
-	const options = { role: { id: ROLE }, type: 'messages', amount: 5 };
-	fakeRole(powers, { permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages) });
-	const first = fakeInteraction(powers, { group: 'role', sub: 'add', options, member: { permissions: all, roles: { highest: { comparePositionTo: () => 1 } } } });
-	await admin.executeStatsAdmin(first);
-	assert.match(lastText(first), /带有管理权限/);
+const rule = { roleId: ROLE, metric: 'messages', threshold: 5, days: 7, permanent: false };
 
+test('a role is refused when it has powers, or outranks whoever asks', async () => {
+	const ask = async (guild, above) => {
+		const options = { role: { id: ROLE }, type: 'messages', amount: 5 };
+		const interaction = fakeInteraction(guild, { group: 'role', sub: 'add', options, member: { permissions: all, roles: { highest: { comparePositionTo: () => above } } } });
+		await admin.executeStatsAdmin(interaction);
+		return lastText(interaction);
+	};
+	const powers = fakeGuild();
+	fakeRole(powers, { permissions: new PermissionsBitField(PermissionFlagsBits.ManageMessages) });
+	assert.match(await ask(powers, 1), /带有管理权限/);
 	const guild = fakeGuild();
 	fakeRole(guild);
-	const second = fakeInteraction(guild, { group: 'role', sub: 'add', options, member: { permissions: all, roles: { highest: { comparePositionTo: () => 0 } } } });
-	await admin.executeStatsAdmin(second);
-	assert.match(lastText(second), /你要有/);
-	assert.equal(requests.length, 0);
+	assert.match(await ask(guild, 0), /你要有/);
+	assert.deepEqual(getStore().guildConfig(G).roles, []);
 
-	answers[`PUT /guilds/${G}/roles/${ROLE}`] = config({ roles: [{ roleId: ROLE, metric: 'messages', threshold: 5, days: 7, permanent: false }] });
-	const third = fakeInteraction(guild, { group: 'role', sub: 'add', options, member: { permissions: all, roles: { highest: { comparePositionTo: () => 1 } } } });
-	await admin.executeStatsAdmin(third);
-	assert.deepEqual(requests[0].body, { metric: 'messages', threshold: 5, days: 7, permanent: false });
-
-	answers[`PUT /guilds/${G}/roles/${ROLE}`] = { status: 409, msg: 'tooManyRoles' };
-	const fourth = fakeInteraction(guild, { group: 'role', sub: 'add', options, member: { permissions: all, roles: { highest: { comparePositionTo: () => 1 } } } });
-	await admin.executeStatsAdmin(fourth);
-	assert.match(lastText(fourth), /最多 10 个活跃身分组/);
+	assert.match(await ask(guild, 1), /已设定/);
+	assert.deepEqual(getStore().guildConfig(G).roles, [rule]);
+	getStore().removeRole(G, ROLE);
+	for (let i = 0; i < 10; i++) getStore().setRole(G, { ...rule, roleId: `r${i}` });
+	assert.match(await ask(guild, 1), /最多 10 个活跃身分组/);
 });
 
 test('roles go to who earned them; one somebody already had is left alone', async () => {
@@ -285,11 +306,14 @@ test('roles go to who earned them; one somebody already had is left alone', asyn
 	const guild = fakeGuild();
 	guild.members.fetch = async ({ user }) => people[user] ?? Promise.reject(Object.assign(new Error('Unknown Member'), { code: 10007 }));
 	fakeRole(guild);
-	answers[`GET /guilds/${G}/role-changes`] = [{ roleId: ROLE, add: ['new', 'had', 'left'], remove: ['over', 'gone'] }, { roleId: '5', add: [], remove: [] }];
+	getStore().setRole(G, rule);
+	getStore().setRole(G, { ...rule, roleId: '5' });
+	getStore().saveGrants(G, ROLE, { granted: ['over', 'gone'], removed: [] });
+	add({ messages: ['new', 'had', 'left'].map((user) => said(5, { user })) });
 	await roles.updateRoles(guild);
 	assert.deepEqual([given, taken], [['new'], ['over']]);
-	assert.deepEqual(requests.find(({ method }) => method === 'POST').body, { granted: ['new'], removed: ['over', 'gone'] });
-	assert.ok(requests.some(({ method, path }) => method === 'DELETE' && path === `/guilds/${G}/roles/5`));
+	// The role that no longer exists is dropped; who had it already, or left, stays unknown to the bot.
+	assert.deepEqual(getStore().roleChanges(G), [{ roleId: ROLE, add: ['had', 'left'], remove: [] }]);
 });
 
 test('what was given is saved even when Discord refuses the next one', async (t) => {
@@ -300,9 +324,10 @@ test('what was given is saved even when Discord refuses the next one', async (t)
 		return { roles: { cache: new Collection(), add: async () => undefined } };
 	};
 	fakeRole(guild);
-	answers[`GET /guilds/${G}/role-changes`] = [{ roleId: ROLE, add: ['first', 'second'], remove: [] }];
+	getStore().setRole(G, rule);
+	add({ messages: [said(9, { user: 'first' }), said(5, { user: 'second' })] });
 	await roles.updateRoles(guild);
-	assert.deepEqual(requests.find(({ method }) => method === 'POST').body, { granted: ['first'], removed: [] });
+	assert.deepEqual(getStore().roleChanges(G), [{ roleId: ROLE, add: ['second'], remove: [] }]);
 });
 
 test('counters are renamed only when the number changed, and forgotten with their channel', async () => {
@@ -313,22 +338,26 @@ test('counters are renamed only when the number changed, and forgotten with thei
 		renames.push(name);
 		channel.name = name;
 	};
-	answers[`GET /guilds/${G}/overview`] = overview;
-	const counter = (channelId, kind, template) => ({ channelId, kind, template, days: 7 });
-	const settings = config({ counters: [counter(VOICE_ROOM, 'members', '成员：{count}'), counter('9', 'members', '{count}')] });
-	await counters.updateCounters(guild, settings);
-	await counters.updateCounters(guild, { ...settings, counters: [settings.counters[0]] });
-	await counters.updateCounters(guild, { ...settings, counters: [counter(VOICE_ROOM, 'voice_hours', '{count} h')] });
-	assert.deepEqual(renames, ['成员：1,234', '2 h']);
-	assert.deepEqual(requests.filter(({ method }) => method === 'DELETE').map(({ path }) => path), [`/guilds/${G}/counters/9`]);
+	add({ messages: [said(1840)] });
+	const counter = (channelId, kind, template) => getStore().addCounter(G, { channelId, kind, template, days: 7 });
+	const update = () => counters.updateCounters(guild, getStore().guildConfig(G));
+	counter(VOICE_ROOM, 'members', '成员：{count}');
+	counter('9', 'members', '{count}');
+	await update();
+	assert.deepEqual(getStore().guildConfig(G).counters.map(({ channelId }) => channelId), [VOICE_ROOM]);
+	await update();
+	getStore().removeCounter(VOICE_ROOM);
+	counter(VOICE_ROOM, 'messages', '{count} 则');
+	await update();
+	assert.deepEqual(renames, ['成员：1,234', '1,840 则']);
 });
 
-test('a counter the admin did not save leaves no channel behind', async () => {
+test('a counter that was not saved leaves no channel behind', async () => {
 	let deleted = 0;
 	const guild = fakeGuild();
 	guild.client = { user: { id: 'bot' } };
 	guild.channels.create = async (options) => ({ id: VOICE_ROOM, options, delete: async () => deleted++ });
-	answers[`PUT /guilds/${G}/counters/${VOICE_ROOM}`] = { status: 409, msg: 'tooManyCounters' };
+	for (let i = 0; i < 10; i++) getStore().addCounter(G, { channelId: `c${i}`, kind: 'members', template: '{count}', days: 7 });
 	const interaction = fakeInteraction(guild, { sub: 'counter', options: { type: 'members' } });
 	await admin.executeStatsAdmin(interaction);
 	assert.equal(deleted, 1);

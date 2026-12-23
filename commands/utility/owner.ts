@@ -6,7 +6,7 @@ const {
 	MessageFlags,
 	PermissionFlagsBits,
 }: typeof import('discord.js') = require('discord.js');
-const { movieRequest }: import('../../services/adminApi.ts').Api = require('../../services/adminApi.ts');
+const { adminApiEnabled, movieRequest }: import('../../services/adminApi.ts').Api = require('../../services/adminApi.ts');
 
 // Features with bonus picks (admin's bonus.FEATURES); add one here when a feature gets a bonus.
 const FEATURES = [['movie', '电影推荐'], ['anime', '动漫推荐']];
@@ -44,6 +44,7 @@ async function check(_interaction: import('discord.js').ChatInputCommandInteract
 // someone's quotas. Hidden from non-admins in servers, and checked against the owner when run.
 module.exports = {
 	global: true,
+	enabled: () => adminApiEnabled,
 	data: new SlashCommandBuilder()
 		.setName('owner')
 		.setDescription('（站长）管理用户的次数')

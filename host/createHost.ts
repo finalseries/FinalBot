@@ -15,6 +15,8 @@ declare global {
 		data: { name: string; toJSON(): unknown };
 		execute(interaction: CommandInteraction): Promise<unknown>;
 		global?: boolean;
+		// false: a setting it depends on is missing, so the command isn't offered at all.
+		enabled?(): boolean;
 		autocomplete?(interaction: import('discord.js').AutocompleteInteraction): Promise<unknown>;
 	}
 

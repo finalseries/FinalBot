@@ -7,33 +7,30 @@ const { drawDailyChart, scaleFor, formatTick } = require('../services/stats/char
 const MINUTE = 60 * 1000;
 const START = Date.parse('2026-12-24T04:58:00Z');
 
-function setup(send) {
+const HOUR = Math.floor(START / (60 * MINUTE));
+
+function setup(save) {
 	const sent = [];
-	const warnings = [];
 	const clock = { at: START };
-	const collector = createCollector({
-		now: () => clock.at,
-		send: send ?? (async (batch) => sent.push(structuredClone(batch))),
-		log: { warn: (...args) => warnings.push(args.join(' ')) },
-	});
-	return { collector, sent, clock, warnings };
+	const collector = createCollector({ now: () => clock.at, save: save ?? ((batch) => sent.push(structuredClone(batch))) });
+	return { collector, sent, clock };
 }
 
-test('messages add up per person, channel and hour', async () => {
+test('messages add up per person, channel and hour', () => {
 	const { collector, sent, clock } = setup();
 	collector.message('g', 'c', 'ann');
 	collector.message('g', 'c', 'ann');
 	collector.message('g', 'c', 'bob');
 	clock.at += 5 * MINUTE;
 	collector.message('g', 'c', 'ann');
-	await collector.flush();
-	const row = (hour, userId, count) => ({ guildId: 'g', hour: `2026-12-24T${hour}:00:00.000Z`, channelId: 'c', userId, count });
-	assert.deepEqual(sent.map(({ messages }) => messages), [[row('04', 'ann', 2), row('04', 'bob', 1), row('05', 'ann', 1)]]);
-	await collector.flush();
+	collector.flush();
+	const row = (hour, userId, count) => ({ guildId: 'g', hour, channelId: 'c', userId, count });
+	assert.deepEqual(sent.map(({ messages }) => messages), [[row(HOUR, 'ann', 2), row(HOUR, 'bob', 1), row(HOUR + 1, 'ann', 1)]]);
+	collector.flush();
 	assert.equal(sent.length, 1);
 });
 
-test('voice time goes to the state somebody was in, split at the hour', async () => {
+test('voice time goes to the state somebody was in, split at the hour', () => {
 	const { collector, sent, clock } = setup();
 	const ann = (state) => [{ userId: 'ann', channelId: 'v', state }];
 	collector.voiceNow('g', ann(0));
@@ -43,12 +40,12 @@ test('voice time goes to the state somebody was in, split at the hour', async ()
 	collector.voiceNow('g', []);
 	clock.at += MINUTE;
 	collector.voiceNow('g', []);
-	await collector.flush();
-	assert.deepEqual(sent[0].voice.map(({ hour, state, seconds }) => [hour.slice(11, 13), state, seconds]), [['04', 0, 120], ['05', 0, 60], ['05', VOICE.muted, 60]]);
+	collector.flush();
+	assert.deepEqual(sent[0].voice.map(({ hour, state, seconds }) => [hour - HOUR, state, seconds]), [[0, 0, 120], [1, 0, 60], [1, VOICE.muted, 60]]);
 	assert.ok(sent[0].voice.every((row) => !('ms' in row)));
 });
 
-test('a long silence (the computer slept) is not counted as voice time', async () => {
+test('a long silence (the computer slept) is not counted as voice time', () => {
 	const { collector, sent, clock } = setup();
 	const present = [{ userId: 'ann', channelId: 'v', state: 0 }];
 	collector.voiceNow('g', present);
@@ -56,73 +53,47 @@ test('a long silence (the computer slept) is not counted as voice time', async (
 	collector.voiceNow('g', present);
 	clock.at += MINUTE;
 	collector.voiceNow('g', present);
-	await collector.flush();
+	collector.flush();
 	assert.deepEqual(sent[0].voice.map(({ seconds }) => seconds), [60]);
 });
 
-test('a failed report is sent again unchanged; meanwhile everything keeps adding up', async () => {
+test('what could not be stored stays and keeps adding up', () => {
 	const tries = [];
-	let down = true;
-	const { collector, warnings } = setup(async (batch) => {
+	let full = true;
+	const { collector } = setup((batch) => {
 		tries.push(structuredClone(batch));
-		if (down) throw new Error('unreachable');
+		if (full) throw new Error('disk full');
 	});
 	collector.message('g', 'c', 'ann');
-	await collector.flush();
+	assert.throws(() => collector.flush(), /disk full/);
 	collector.message('g', 'c', 'ann');
-	collector.message('g', 'c', 'ann');
-	await collector.flush();
-	down = false;
-	await collector.flush();
-	await collector.flush();
-	assert.deepEqual(tries.map(({ messages }) => messages[0].count), [1, 1, 1, 2]);
-	assert.equal(new Set(tries.slice(0, 3).map(({ batchId }) => batchId)).size, 1);
-	assert.notEqual(tries[3].batchId, tries[0].batchId);
-	assert.equal(warnings.length, 2);
+	full = false;
+	collector.flush();
+	collector.flush();
+	assert.deepEqual(tries.map(({ messages }) => messages[0].count), [1, 2]);
 });
 
-test('a refused report is dropped, so it cannot block the next ones', async () => {
-	const tries = [];
-	const { collector } = setup(async (batch) => {
-		tries.push(batch);
-		if (tries.length === 1) throw Object.assign(new Error('no'), { status: 422 });
-	});
-	collector.message('g', 'c', 'ann');
-	await collector.flush();
-	collector.message('g', 'c', 'bob');
-	await collector.flush();
-	assert.deepEqual(tries.map(({ messages }) => messages[0].userId), ['ann', 'bob']);
-});
-
-test('no list is longer than the admin accepts', async () => {
-	const { collector, sent } = setup();
-	for (let i = 0; i < 2300; i++) collector.message('g', 'c', `u${i}`);
-	await collector.flush();
-	assert.deepEqual(sent.map(({ messages }) => messages.length), [1000, 1000, 300]);
-});
-
-test('names are sent when they change, member readings overwrite and moves add up', async () => {
+test('the last name counts, member readings overwrite and moves add up', () => {
 	const { collector, sent } = setup();
 	collector.user('g', 'ann', 'Ann', null);
+	collector.user('g', 'ann', 'Anna', null);
 	collector.channel('g', 'c', 'general', true);
 	collector.members('g', { members: 5, online: 2 });
 	collector.members('g', { joins: 1 });
 	collector.members('g', { members: 6, online: 1, joins: 1 });
-	await collector.flush();
-	collector.user('g', 'ann', 'Ann', null);
-	collector.user('g', 'ann', 'Anna', null);
-	await collector.flush();
-	assert.deepEqual(sent[0].users, [{ guildId: 'g', userId: 'ann', name: 'Ann', avatarUrl: null }]);
+	collector.flush();
+	assert.deepEqual(sent[0].users, [{ guildId: 'g', userId: 'ann', name: 'Anna', avatarUrl: null }]);
 	assert.deepEqual(sent[0].channels, [{ guildId: 'g', channelId: 'c', name: 'general', public: true }]);
-	assert.deepEqual(sent[0].members, [{ guildId: 'g', hour: '2026-12-24T04:00:00.000Z', members: 6, online: 1, joins: 2 }]);
-	assert.deepEqual(sent[1].users.map(({ name }) => name), ['Anna']);
+	assert.deepEqual(sent[0].members, [{ guildId: 'g', hour: HOUR, members: 6, online: 1, joins: 2 }]);
+});
+
+test('a server that switched off is forgotten at once', () => {
+	const { collector, sent } = setup();
 	collector.message('g', 'c', 'ann');
 	collector.message('other', 'c', 'ann');
 	collector.forget('g');
-	collector.user('g', 'ann', 'Anna', null);
-	await collector.flush();
-	assert.deepEqual(sent[2].messages.map(({ guildId }) => guildId), ['other']);
-	assert.equal(sent[2].users.length, 1);
+	collector.flush();
+	assert.deepEqual(sent[0].messages.map(({ guildId }) => guildId), ['other']);
 });
 
 test('the chart is a valid PNG with a bar per day', () => {

@@ -10,6 +10,7 @@ const { getFeature }: import('../../services/botReport.ts').Api = require('../..
 // only kept and not queued for reproduction.
 module.exports = {
 	global: true,
+	enabled: () => getFeature().config.enabled,
 	data: new SlashCommandBuilder()
 		.setName('report')
 		.setDescription('回报 bot 的问题（bot 没有回覆、或原讯息已经删了的时候用）')

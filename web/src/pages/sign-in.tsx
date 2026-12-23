@@ -1,5 +1,6 @@
 import { LogIn } from 'lucide-react';
 import { useLocation, useSearchParams } from 'react-router';
+import { SourceLink } from '@/components/source-link';
 import { buttonVariants } from '@/components/ui/button';
 
 const PROBLEMS: Record<string, string> = {
@@ -8,7 +9,7 @@ const PROBLEMS: Record<string, string> = {
 	failed: 'Discord 没有完成登录，过一会儿再试。',
 };
 
-export function SignIn({ ready }: { ready: boolean }) {
+export function SignIn({ ready, sourceUrl }: { ready: boolean; sourceUrl: string }) {
 	const { pathname, search } = useLocation();
 	const [params] = useSearchParams();
 	const problem = PROBLEMS[params.get('login') ?? ''];
@@ -24,7 +25,7 @@ export function SignIn({ ready }: { ready: boolean }) {
 			{ready
 				? <a href={`/auth/login?next=${encodeURIComponent(next)}`} className={buttonVariants({ size: 'lg', className: 'px-4' })}><LogIn />用 Discord 登录</a>
 				: <p className="text-sm text-muted-foreground">登录还没有设置好，请晚点再来。</p>}
-			<p className="text-xs/5 text-muted-foreground">只会读取你的名字、头像和服务器列表，用来确认你管理哪些服务器。</p>
+			<p className="text-xs/5 text-muted-foreground">只会读取你的名字、头像和服务器列表，用来确认你管理哪些服务器。<SourceLink url={sourceUrl} /></p>
 		</main>
 	);
 }

@@ -1,4 +1,5 @@
 import type { DownloadedMedia, Json, ParseEntry } from './services/types.ts';
+require('./services/env.ts');
 // LINE bot: parses supported links posted in groups / 1:1 chats with the bot and replies
 // with the video or post. Runs as its own process, sharing services/media.ts with Discord.
 // Express ships no types, and one small server does not justify another package.
@@ -23,7 +24,7 @@ installProcessHandlers();
 
 const channelSecret = process.env.LINE_CHANNEL_SECRET;
 const channelAccessToken = process.env.LINE_CHANNEL_ACCESS_TOKEN;
-// Public HTTPS origin LINE uses to fetch media, e.g. https://line.yohaneowo.com
+// Public HTTPS origin LINE uses to fetch media, e.g. https://line.example.com
 const publicUrl = (process.env.LINE_PUBLIC_URL ?? '').replace(/\/+$/, '');
 const port = Number(process.env.LINE_PORT) || 8787;
 // Reply tokens expire quickly; when a slow download misses it, push instead (uses message quota).

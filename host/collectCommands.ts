@@ -25,7 +25,7 @@ function collectCommands() {
 			}
 		}
 	}
-	return { commands: [...commands.values()], host };
+	return { commands: [...commands.values()].filter((command) => command.enabled?.() !== false), host };
 }
 
 const api = { collectCommands, host };

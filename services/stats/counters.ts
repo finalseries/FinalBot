@@ -1,6 +1,6 @@
 const { ChannelType, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
-const { statsRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
-import type { CounterConfig, GuildConfig } from './tracker.ts';
+const { getStore }: import('./store.ts').Api = require('./store.ts');
+import type { CounterConfig, GuildConfig } from './store.ts';
 
 // Counter channels: voice channels nobody can join, whose name shows a number. (Also gives the
 // numbers of /stats their form.)
@@ -20,7 +20,7 @@ const formatCount = (value: number) => Math.round(value).toLocaleString('en-US')
 async function counterValue(guild: Guild, { kind, days }: Pick<CounterConfig, 'kind' | 'days'>): Promise<number | null> {
 	const stat = COUNTER_KINDS[kind]?.stat;
 	if (stat) {
-		const overview = await statsRequest('GET', `/guilds/${guild.id}/overview?days=${days}`);
+		const overview = getStore().overview(guild.id, days);
 		return stat === 'voiceSeconds' ? overview.voiceSeconds / 3600 : overview.messages;
 	}
 	if (kind === 'voice') return guild.voiceStates.cache.filter((state) => state.channelId && !state.member?.user.bot).size;
@@ -33,7 +33,7 @@ async function counterName(guild: Guild, counter: Pick<CounterConfig, 'kind' | '
 	return value === null ? null : counter.template.replaceAll('{count}', formatCount(value)).slice(0, 100);
 }
 
-async function createCounter(guild: Guild, counter: Omit<CounterConfig, 'channelId'>): Promise<GuildConfig> {
+async function createCounter(guild: Guild, counter: Omit<CounterConfig, 'channelId'>) {
 	const channel = await guild.channels.create({
 		name: await counterName(guild, counter) ?? counter.template.replaceAll('{count}', '…'),
 		type: ChannelType.GuildVoice,
@@ -45,10 +45,10 @@ async function createCounter(guild: Guild, counter: Omit<CounterConfig, 'channel
 		],
 	});
 	try {
-		return await statsRequest('PUT', `/guilds/${guild.id}/counters/${channel.id}`, counter);
+		getStore().addCounter(guild.id, { channelId: channel.id, ...counter });
 	}
 	catch (error) {
-		// Not remembered by the admin: the channel would never be updated.
+		// Not remembered: the channel would never be updated.
 		await channel.delete().catch(() => null);
 		throw error;
 	}
@@ -59,7 +59,7 @@ async function updateCounters(guild: Guild, config: GuildConfig) {
 		const channel = guild.channels.cache.get(counter.channelId);
 		if (!channel) {
 			// Deleting the channel is how a counter is removed.
-			await statsRequest('DELETE', `/guilds/${guild.id}/counters/${counter.channelId}`);
+			getStore().removeCounter(counter.channelId);
 			continue;
 		}
 		try {

@@ -1,9 +1,10 @@
 import type { Json } from '../types.ts';
 const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, PermissionFlagsBits, escapeMarkdown }: typeof import('discord.js') = require('discord.js');
-const { adminApiEnabled, statsRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 const { drawDailyChart }: import('./chart.ts').Api = require('./chart.ts');
 const { formatCount }: import('./counters.ts').Api = require('./counters.ts');
+const { getStore }: import('./store.ts').Api = require('./store.ts');
 const tracker: import('./tracker.ts').Api = require('./tracker.ts');
+import type { TopKind } from './store.ts';
 
 // What /stats answers.
 
@@ -16,7 +17,6 @@ const COLOR = 0x338ced;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NO_PINGS = { parse: [] };
 
-type TopKind = 'message_users' | 'voice_users' | 'message_channels' | 'voice_channels' | 'activities';
 const TOP_KINDS: Record<TopKind, string> = {
 	message_users: '讯息最多的人',
 	voice_users: '语音最久的人',
@@ -44,9 +44,7 @@ function formatChange(current: number, previous: number, { since, days }: { sinc
 
 // Why there is nothing to show here, or null.
 function unavailable(guildId: string) {
-	if (!adminApiEnabled) return '这个 bot 没有接上后台，统计功能没有开启。';
-	if (!tracker.isLoaded()) return '统计服务暂时连不上，请稍后再试。';
-	if (!tracker.guildConfig(guildId)) return '这个服务器还没有开启统计。有「管理服务器」权限的人可以用 `/stats-admin on` 开启。';
+	if (!getStore().guildConfig(guildId)) return '这个服务器还没有开启统计。有「管理服务器」权限的人可以用 `/stats-admin on` 开启。';
 	return null;
 }
 
@@ -70,17 +68,13 @@ function rowLabel(guild: Guild, kind: TopKind, row: Json) {
 const listRows = (guild: Guild, kind: TopKind, rows: Json[]) =>
 	rows.map((row, index) => `${index + 1}. ${rowLabel(guild, kind, row)} · ${formatValue(kind, row.value)}`).join('\n');
 
-function readTop(guildId: string, kind: TopKind, days: number, limit: number, scope = '') {
-	return statsRequest('GET', `/guilds/${guildId}/top?kind=${kind}&days=${days}&limit=${limit}${scope}`);
-}
-
 function overviewEmbed(title: string, data: Json) {
 	return new EmbedBuilder()
 		.setColor(COLOR)
 		.setTitle(title.slice(0, 256))
 		.setDescription(`最近 ${data.days} 天 · <t:${Math.floor(Date.parse(data.since) / 1000)}:D> 开始记录`)
 		.setImage('attachment://stats.png')
-		.setFooter({ text: '图：上为每日讯息数，下为每日语音时数（台北时间）' });
+		.setFooter({ text: `图：上为每日讯息数，下为每日语音时数（${getStore().timezoneName}）` });
 }
 
 const chartFile = (data: Json) => new AttachmentBuilder(drawDailyChart(data.daily), { name: 'stats.png', description: '每日讯息数与语音时数' });
@@ -95,7 +89,7 @@ function webLink({ guildId, memberPermissions }: GuildInteraction) {
 
 async function replyServer(interaction: GuildInteraction, days: number) {
 	const { guild } = interaction;
-	const data = await statsRequest('GET', `/guilds/${guild.id}/overview?days=${days}`);
+	const data = getStore().overview(guild.id, days);
 	const { members } = data;
 	const embed = overviewEmbed(`${guild.name} 的统计`, data).setThumbnail(guild.iconURL({ size: 128 })).addFields(
 		{ name: '讯息', value: `${formatCount(data.messages)} 则${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
@@ -119,22 +113,20 @@ async function replyUser(interaction: GuildInteraction, days: number) {
 	const { guild } = interaction;
 	const user = interaction.options.getUser('user') ?? interaction.user;
 	if (user.bot) return interaction.editReply('bot 不计入统计。');
-	if (tracker.isPrivate(user.id)) {
+	if (getStore().isPrivate(user.id)) {
 		return interaction.editReply(user.id === interaction.user.id ? '你开启了隐私模式，没有个人统计。用 `/stats privacy enabled:False` 可以恢复。' : '这个人开启了隐私模式，没有个人统计。');
 	}
-	const scope = `&userId=${user.id}`;
-	const [data, texts, voices] = await Promise.all([
-		statsRequest('GET', `/guilds/${guild.id}/overview?days=${days}${scope}`),
-		readTop(guild.id, 'message_channels', days, 3, scope),
-		readTop(guild.id, 'voice_channels', days, 3, scope),
-	]);
+	const scope = { userId: user.id };
+	const data = getStore().overview(guild.id, days, scope);
+	const texts = getStore().top(guild.id, 'message_channels', days, 3, scope);
+	const voices = getStore().top(guild.id, 'voice_channels', days, 3, scope);
 	const member = interaction.options.getMember('user') ?? (user.id === interaction.user.id ? interaction.member : null);
 	const rank = (place: number | null) => (place ? `\n第 ${formatCount(place)} 名` : '');
 	const embed = overviewEmbed(`${member?.displayName ?? user.displayName} 的统计`, data)
 		.setThumbnail((member ?? user).displayAvatarURL({ size: 128 }))
 		.addFields(
-			{ name: '讯息', value: `${formatCount(data.messages)} 则${rank(data.ranks.messages)}${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
-			{ name: '语音', value: `${formatDuration(data.voiceSeconds)}${rank(data.ranks.voice)}${formatChange(data.voiceSeconds, data.previous.voiceSeconds, data)}`, inline: true },
+			{ name: '讯息', value: `${formatCount(data.messages)} 则${rank(data.ranks!.messages)}${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
+			{ name: '语音', value: `${formatDuration(data.voiceSeconds)}${rank(data.ranks!.voice)}${formatChange(data.voiceSeconds, data.previous.voiceSeconds, data)}`, inline: true },
 		);
 	if (texts.length) embed.addFields({ name: '最常聊天的频道', value: listRows(guild, 'message_channels', texts) });
 	if (voices.length) embed.addFields({ name: '最常待的语音频道', value: listRows(guild, 'voice_channels', voices) });
@@ -150,12 +142,10 @@ async function replyChannel(interaction: GuildInteraction, days: number) {
 	const { guild } = interaction;
 	const channel = pickedChannel(interaction);
 	if (!channel || !channel.permissionsFor(interaction.member).has(PermissionFlagsBits.ViewChannel)) return interaction.editReply('你看不到这个频道，不能查它的统计。');
-	const scope = `&channelId=${channel.id}`;
-	const [data, talkers, speakers] = await Promise.all([
-		statsRequest('GET', `/guilds/${guild.id}/overview?days=${days}${scope}`),
-		readTop(guild.id, 'message_users', days, 5, scope),
-		readTop(guild.id, 'voice_users', days, 5, scope),
-	]);
+	const scope = { channelId: channel.id };
+	const data = getStore().overview(guild.id, days, scope);
+	const talkers = getStore().top(guild.id, 'message_users', days, 5, scope);
+	const speakers = getStore().top(guild.id, 'voice_users', days, 5, scope);
 	const embed = overviewEmbed(`#${channel.name} 的统计`, data).addFields(
 		{ name: '讯息', value: `${formatCount(data.messages)} 则${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
 		{ name: '语音', value: `${formatDuration(data.voiceSeconds)}${formatChange(data.voiceSeconds, data.previous.voiceSeconds, data)}`, inline: true },
@@ -170,7 +160,7 @@ async function replyTop(interaction: GuildInteraction, days: number) {
 	const { guild } = interaction;
 	const picked = interaction.options.getString('type') as TopKind | null;
 	const kinds: TopKind[] = picked ? [picked] : ['message_users', 'voice_users', 'message_channels', 'voice_channels'];
-	const lists = await Promise.all(kinds.map((kind) => readTop(guild.id, kind, days, picked ? 20 : 5)));
+	const lists = kinds.map((kind) => getStore().top(guild.id, kind, days, picked ? 20 : 5));
 	const embed = new EmbedBuilder().setColor(COLOR).setTitle(`${guild.name} 的排行`.slice(0, 256)).setFooter({ text: `最近 ${days} 天` });
 	if (picked) {
 		const none = picked === 'activities' && !tracker.presenceIntent ? '这个 bot 没有开启游戏统计。' : '这段时间没有资料。';
@@ -184,9 +174,7 @@ async function replyTop(interaction: GuildInteraction, days: number) {
 
 async function replyPrivacy(interaction: Interaction) {
 	const enabled = interaction.options.getBoolean('enabled', true);
-	// Merging a long history can take a while.
-	await statsRequest('PUT', `/users/${interaction.user.id}/privacy`, { private: enabled }, 60000);
-	tracker.savePrivacy(interaction.user.id, enabled);
+	getStore().setPrivate(interaction.user.id, enabled);
 	await interaction.editReply(enabled
 		? '已开启隐私模式，在所有服务器生效：过去和以后的讯息数、语音时间只算进服务器总数，不再和你有关，也不会出现在排行里。活跃身分组会因此收回。已经合并的资料无法还原。'
 		: '已关闭隐私模式，从现在起重新记录你的个人统计。');
@@ -196,7 +184,6 @@ async function executeStats(interaction: Interaction) {
 	const command = interaction.options.getSubcommand();
 	if (!interaction.inCachedGuild()) return;
 	if (command === 'privacy') {
-		if (!adminApiEnabled) return interaction.reply({ content: unavailable(interaction.guildId)!, flags: MessageFlags.Ephemeral });
 		await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 		return replyPrivacy(interaction);
 	}

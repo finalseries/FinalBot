@@ -6,12 +6,13 @@ const express: Json = require('express');
 const { createSealer, readCookie }: import('./session.ts').Api = require('./session.ts');
 const { SignedOut }: import('./discord.ts').Api = require('./discord.ts');
 import type { DiscordUser, ManagedGuild } from './discord.ts';
+import type { Store, TopKind } from '../stats/store.ts';
 
 // The web page's server: sign-in, who may see what, and the numbers. The page itself (web/) is plain
-// files. Browsers never reach the admin: every read is checked here first.
+// files. The numbers come from the statistics' own file (services/stats/store.ts), which this only reads.
 
 type Discord = ReturnType<import('./discord.ts').Api['createDiscord']>;
-type StatsRequest = (method: string, path: string) => Promise<Json>;
+type Numbers = Pick<Store, 'enabledGuilds' | 'overview' | 'heatmap' | 'top' | 'timezoneName'>;
 
 const SESSION = 'finalbot_session';
 const LOGIN = 'finalbot_login';
@@ -21,8 +22,8 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 const GUILDS_MS = 5 * 60 * 1000;
 const NUMBERS_MS = 30 * 1000;
 const CACHE_LIMIT = 1000;
-const DAYS = ['7', '14', '30', '90'];
-const TOP_KINDS = ['message_users', 'voice_users', 'message_channels', 'voice_channels', 'activities'];
+const DAYS = [7, 14, 30, 90];
+const TOP_KINDS: TopKind[] = ['message_users', 'voice_users', 'message_channels', 'voice_channels', 'activities'];
 
 const SECURITY_HEADERS = {
 	// Charts and animations set inline styles; scripts only ever come from this server.
@@ -54,13 +55,15 @@ function safeNext(next: unknown) {
 	return typeof next === 'string' && /^\/(?![/\\])[^\\\s]{0,200}$/.test(next) ? next : '/';
 }
 
-function createWebApp({ discord, statsRequest, secret, secure, distDir }: {
+function createWebApp({ discord, store, secret, secure, distDir, sourceUrl }: {
 	// null: sign-in is not set up; the page still opens and says so.
 	discord: Discord | null;
-	statsRequest: StatsRequest;
+	store: Numbers;
 	secret: string;
 	secure: boolean;
 	distDir: string;
+	// Where to find the code this server runs (AGPL-3.0, section 13).
+	sourceUrl: string;
 }) {
 	const app = express();
 	const sealer = createSealer(secret);
@@ -120,43 +123,40 @@ function createWebApp({ discord, statsRequest, secret, secure, distDir }: {
 
 	// The servers this person manages that also turned statistics on.
 	async function visibleGuilds({ token, user }: { token: string; user: DiscordUser }) {
-		const [managed, config] = await Promise.all([
-			// By sign-in, not by person: one that was revoked must not live on another's answer.
-			guildsOf(`${user.id}:${token}`, () => discord!.guilds(token)),
-			numbers('config', () => statsRequest('GET', '/config')),
-		]);
-		const on = new Set(config.guilds.filter(({ enabled }: Json) => enabled).map(({ guildId }: Json) => guildId));
+		// By sign-in, not by person: one that was revoked must not live on another's answer.
+		const managed = await guildsOf(`${user.id}:${token}`, () => discord!.guilds(token));
+		const on = new Set(store.enabledGuilds());
 		return managed.filter(({ id }) => on.has(id));
 	}
 
+	const page = { timezone: store.timezoneName, sourceUrl };
 	app.get('/api/me', async (request: Json, response: Json) => {
 		const session = discord && sessionOf(request);
-		if (!session) return response.json({ user: null, loginReady: Boolean(discord), guilds: [] });
+		if (!session) return response.json({ user: null, loginReady: Boolean(discord), guilds: [], ...page });
 		const guilds = await visibleGuilds(session);
-		return response.json({ user: session.user, loginReady: true, guilds: guilds.map(({ id, name, icon }) => ({ id, name, icon })) });
+		return response.json({ user: session.user, loginReady: true, guilds: guilds.map(({ id, name, icon }) => ({ id, name, icon })), ...page });
 	});
 
 	// Somebody else's server and one that doesn't exist look the same.
-	const reads = async (request: Json, response: Json, read: (guild: ManagedGuild, days: string) => Promise<Json>) => {
+	const reads = async (request: Json, response: Json, read: (guild: ManagedGuild, days: number) => Promise<Json>) => {
 		const session = discord && sessionOf(request);
 		if (!session) return response.status(401).json({ error: 'signedOut' });
 		const guild = (await visibleGuilds(session)).find(({ id }) => id === request.params.guild);
 		if (!guild) return response.status(404).json({ error: 'notFound' });
-		const days = request.query.days ?? '14';
+		const days = Number(request.query.days ?? 14);
 		if (!DAYS.includes(days)) return response.status(400).json({ error: 'badRequest' });
 		return response.json(await read(guild, days));
 	};
-	const load = (url: string) => numbers(url, () => statsRequest('GET', url));
 
 	app.get('/api/guilds/:guild/overview', (request: Json, response: Json) =>
-		reads(request, response, (guild, days) => load(`/guilds/${guild.id}/overview?days=${days}`)));
+		reads(request, response, (guild, days) => numbers(`overview ${guild.id} ${days}`, async () => store.overview(guild.id, days))));
 	app.get('/api/guilds/:guild/heatmap', (request: Json, response: Json) =>
-		reads(request, response, (guild, days) => load(`/guilds/${guild.id}/heatmap?days=${days}`)));
+		reads(request, response, (guild, days) => numbers(`heatmap ${guild.id} ${days}`, async () => store.heatmap(guild.id, days))));
 	app.get('/api/guilds/:guild/top/:kind', (request: Json, response: Json) => {
 		const { kind } = request.params;
 		if (!TOP_KINDS.includes(kind)) return response.status(404).json({ error: 'notFound' });
 		return reads(request, response, async (guild, days) => {
-			const rows: Json[] = await load(`/guilds/${guild.id}/top?kind=${kind}&days=${days}&limit=50`);
+			const rows: Json[] = await numbers(`${kind} ${guild.id} ${days}`, async () => store.top(guild.id, kind, days, 50));
 			if (guild.seesAll || !kind.endsWith('channels')) return rows;
 			return rows.map((row) => (row.public ? row : { ...row, name: null }));
 		});

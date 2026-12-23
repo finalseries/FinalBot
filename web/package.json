@@ -2,7 +2,7 @@
 	"name": "finalbot-web",
 	"private": true,
 	"type": "module",
-	"license": "PolyForm-Noncommercial-1.0.0",
+	"license": "AGPL-3.0-only",
 	"scripts": {
 		"dev": "vite",
 		"build": "tsc --noEmit && vite build",

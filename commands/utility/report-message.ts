@@ -11,6 +11,7 @@ const { getFeature }: import('../../services/botReport.ts').Api = require('../..
 module.exports = {
 	// Global, like 「解析链接」, so it also works where the bot is installed by a user (DMs with friends).
 	global: true,
+	enabled: () => getFeature().config.enabled,
 	data: new ContextMenuCommandBuilder()
 		.setName('回报 bot 问题')
 		.setType(ApplicationCommandType.Message)

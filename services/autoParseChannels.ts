@@ -1,7 +1,7 @@
 const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
+const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
 
 // Who subscribed a channel, and when.
 interface Subscription {

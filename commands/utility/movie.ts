@@ -150,6 +150,7 @@ async function profile(interaction: import('discord.js').ChatInputCommandInterac
 module.exports = {
 	// Global and user-installable: subscribe from anywhere; recommendations come by DM.
 	global: true,
+	enabled: () => moviesEnabled,
 	data: new SlashCommandBuilder()
 		.setName('movie')
 		.setDescription('根据 Trakt 观看记录推荐新上映的电影')

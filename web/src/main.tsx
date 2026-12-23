@@ -18,7 +18,7 @@ function App() {
 	const { data: me, isError, refetch } = useMe();
 	// Nothing to show yet; a spinner for a fraction of a second would only flicker.
 	if (!me) return isError ? <main className="flex min-h-svh"><Failed onRetry={refetch} /></main> : null;
-	if (!me.user) return <SignIn ready={me.loginReady} />;
+	if (!me.user) return <SignIn ready={me.loginReady} sourceUrl={me.sourceUrl} />;
 	return (
 		<Routes>
 			<Route path="/" element={<><Header me={me} /><Servers me={me} /></>} />

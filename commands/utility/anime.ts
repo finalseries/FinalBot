@@ -36,6 +36,7 @@ async function recommend(interaction: import('discord.js').ChatInputCommandInter
 
 module.exports = {
 	global: true,
+	enabled: () => moviesEnabled,
 	data: new SlashCommandBuilder()
 		.setName('anime')
 		.setDescription('根据你的追番记录推荐动漫')

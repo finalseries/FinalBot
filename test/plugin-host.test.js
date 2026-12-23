@@ -1,6 +1,10 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
+// Everything set up: all commands are offered (test/setup.test.js has the opposite).
+for (const name of ['ADMIN_API_URL', 'ADMIN_API_TOKEN', 'BINANCE_API_KEY', 'BINANCE_SECRET', 'FEEDBACK_WEBHOOK_SECRET']) process.env[name] = 'test';
+process.env.FEEDBACK_WEBHOOK_URL = 'https://openbot.test/hook';
+const { GatewayIntentBits } = require('discord.js');
 const { createHost } = require('../host/createHost.ts');
 const { collectCommands, host } = require('../host/collectCommands.ts');
 const { getFeature } = require('../services/botReport.ts');
@@ -32,10 +36,10 @@ test('command names, scopes and serialized definitions match the original regist
 	}
 });
 
-test('ping works as a guild command and the loaded plugins add no intents', async () => {
+test('ping works as a guild command and the loaded plugins add no privileged intents', async () => {
 	const loaded = collectCommands();
 	assert.equal(loaded.host, host);
-	assert.deepEqual(host.intents, []);
+	assert.deepEqual(host.intents, [GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates]);
 	const ping = loaded.commands.find((command) => command.data.name === 'ping');
 	const replies = [];
 	await ping.execute({ reply: async (text) => replies.push(text) });

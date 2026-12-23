@@ -3,7 +3,7 @@
 //
 // Tunnel modes:
 // - CLOUDFLARE_TUNNEL_TOKEN set: runs that named tunnel (fixed hostname from LINE_PUBLIC_URL,
-//   e.g. https://line-dev.yohaneowo.com routed to http://host.docker.internal:8787).
+//   e.g. https://line-dev.example.com routed to http://host.docker.internal:8787).
 // - Otherwise: a throwaway quick tunnel; its random https://*.trycloudflare.com URL becomes
 //   LINE_PUBLIC_URL for this run.
 //
@@ -11,7 +11,8 @@
 //
 // Ctrl+C stops everything. `npm run dev -- --line-only` skips the Discord bot.
 //
-// Environment: the npm script runs this under `doppler run --config dev`; the children inherit it.
+// Settings: .env, or Doppler's dev config (scripts/run.ts); the children inherit them.
+require('../services/env.ts');
 const { spawn, execFileSync }: typeof import('node:child_process') = require('node:child_process');
 const path: typeof import('node:path') = require('node:path');
 const { messagingApi }: typeof import('@line/bot-sdk') = require('@line/bot-sdk');
