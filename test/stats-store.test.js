@@ -223,6 +223,14 @@ test('the file is kept, shared by two processes, and never opened by an older ve
 	const again = createStore(file, options);
 	assert.equal(again.overview(G, 7).messages, 3);
 	again.close();
+	// A file from before API keys gets them, and keeps what it had.
+	const before = new DatabaseSync(file);
+	before.exec('DROP TABLE api_key; PRAGMA user_version = 1');
+	before.close();
+	const upgraded = createStore(file, options);
+	assert.equal(upgraded.addApiKey(G, { key: 'k', name: 'site', createdBy: ANN }), true);
+	assert.deepEqual([upgraded.apiKeyGuild('k'), upgraded.overview(G, 7).messages], [G, 3]);
+	upgraded.close();
 	const db = new DatabaseSync(file);
 	db.exec('PRAGMA user_version = 99');
 	db.close();

@@ -27,6 +27,7 @@
 |---|---|
 | 频道里贴链接就自动解析 | `MEDIA_AUTO_DOWNLOAD=true`，在 Portal 打开 Message Content Intent，再到频道用 `/auto-parse on` |
 | 统计网页 | 设好[网页的两个变量](#统计网页)，`docker compose --profile web up -d --build` |
+| 在自己的网站或程式里用统计 | 先开统计网页，再看 [API 说明](docs/api.md) |
 | 小红书链接 | 设 `XHS_API_URL`，`docker compose --profile xhs up -d` |
 | LINE bot | 见 [LINE](#line)，`docker compose --profile line up -d --build` |
 | `/portfolio` | 填 `GUILD_ID` 和交易所的只读 API key |
@@ -84,6 +85,7 @@
   - `/stats-admin voice`、`ignore`：静音、拒听、独自一人、AFK 的语音时间要不要算（默认只排除 AFK），哪些频道不算；改了对过去的资料也生效。
   - `/stats-admin counter`：建立用频道名称显示数字的频道（成员、在线、语音中、讯息数、语音时数），每 10 分钟更新；删除频道就取消。
   - `/stats-admin role`：最近几天讯息或语音达标的人自动得到身分组，不再达标就收回（可设成不收回）。只收回 bot 自己发的；带管理权限的身分组不能用。每 30 分钟检查。
+  - `/stats-admin api-key`：产生、查看、移除 API 密钥，让自己的网站或程式读取这个服务器的统计（要架设者开了网页版），见 [API 说明](docs/api.md)。
   - `/stats-admin off` 停止记录，`delete` 删除全部资料。
   - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员与频道排行）。[设好](#统计网页)后，`/stats server` 会给管理员一个「在网页看」的按钮。目前只能看，设置仍用指令改。
   - `/voice-hub` 开出来的临时频道算在入口频道头上。
@@ -258,6 +260,7 @@ tunnel 有两种模式：
 | `DISCORD_CLIENT_SECRET` | 网页 ✅ | Developer Portal → OAuth2 的 Client Secret，网页登录用 |
 | `WEB_SESSION_SECRET` | | 加密登录 cookie 的随机字串，至少 32 个字元。不填就自动产生一个存在 `DATA_DIR`；换掉就会让所有人重新登录 |
 | `SOURCE_URL` | | 统计网页下方「原始码」的链接，默认是本项目。改过程式码的话要换成你的 repo，见[授权](#授权) |
+| `API_KEYS` | | 给架设者自己的网站或程式用的 API 密钥，可以读取全部服务器的统计。每个至少 32 个字元，多个用逗号分隔。服务器管理员自己的密钥用指令产生，不用设这个。见 [API 说明](docs/api.md) |
 | `WEB_PORT` | | 网页监听的端口，默认 `8788` |
 | `DOTA_SITE_URL` | | 仅用于 DotaHub 通知的死亡地图和比赛链接，例如 `https://dotahub.yohaneowo.com`。未设置或只含空白时沿用 `SITE_URL`（默认 `https://yohaneowo.com`） |
 | `MOVIE_AI_MODEL` | | 默认 `claude-sonnet-5-5`；想省钱可以改成 `claude-haiku-4-5-20251001`（判断较不稳定） |

@@ -3,10 +3,12 @@ const crypto: typeof import('node:crypto') = require('node:crypto');
 const path: typeof import('node:path') = require('node:path');
 // Express ships no types, and one small server does not justify another package.
 const express: Json = require('express');
+const { TOP_KINDS }: import('../stats/store.ts').Api = require('../stats/store.ts');
+const { createCache }: import('./cache.ts').Api = require('./cache.ts');
 const { createSealer, readCookie }: import('./session.ts').Api = require('./session.ts');
 const { SignedOut }: import('./discord.ts').Api = require('./discord.ts');
 import type { DiscordUser, ManagedGuild } from './discord.ts';
-import type { Store, TopKind } from '../stats/store.ts';
+import type { Store } from '../stats/store.ts';
 
 // The web page's server: sign-in, who may see what, and the numbers. The page itself (web/) is plain
 // files. The numbers come from the statistics' own file (services/stats/store.ts), which this only reads.
@@ -21,9 +23,7 @@ const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 // Somebody who lost their role in a server loses its page within this.
 const GUILDS_MS = 5 * 60 * 1000;
 const NUMBERS_MS = 30 * 1000;
-const CACHE_LIMIT = 1000;
 const DAYS = [7, 14, 30, 90];
-const TOP_KINDS: TopKind[] = ['message_users', 'voice_users', 'message_channels', 'voice_channels', 'activities'];
 
 const SECURITY_HEADERS = {
 	// Charts and animations set inline styles; scripts only ever come from this server.
@@ -33,29 +33,12 @@ const SECURITY_HEADERS = {
 	'X-Frame-Options': 'DENY',
 };
 
-// Remembers answers for a while; whoever asks for the same thing meanwhile shares the one request.
-function createCache<T>(lifetimeMs: number) {
-	const entries = new Map<string, { at: number; value: Promise<T> }>();
-	return (key: string, load: () => Promise<T>): Promise<T> => {
-		const found = entries.get(key);
-		if (found && Date.now() - found.at < lifetimeMs) return found.value;
-		if (entries.size >= CACHE_LIMIT) entries.clear();
-		const value = load();
-		const entry = { at: Date.now(), value };
-		entries.set(key, entry);
-		value.catch(() => {
-			if (entries.get(key) === entry) entries.delete(key);
-		});
-		return value;
-	};
-}
-
 // Only a path on this site: never a way to send somebody elsewhere after signing in.
 function safeNext(next: unknown) {
 	return typeof next === 'string' && /^\/(?![/\\])[^\\\s]{0,200}$/.test(next) ? next : '/';
 }
 
-function createWebApp({ discord, store, secret, secure, distDir, sourceUrl }: {
+function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api: otherPrograms = null }: {
 	// null: sign-in is not set up; the page still opens and says so.
 	discord: Discord | null;
 	store: Numbers;
@@ -64,6 +47,8 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl }: {
 	distDir: string;
 	// Where to find the code this server runs (AGPL-3.0, section 13).
 	sourceUrl: string;
+	// /api/v1 (api.ts); null: without a bot token it can't work, so it isn't there.
+	api?: Json;
 }) {
 	const app = express();
 	const sealer = createSealer(secret);
@@ -82,6 +67,8 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl }: {
 	});
 
 	app.get('/healthz', (_request: Json, response: Json) => response.send('ok'));
+
+	if (otherPrograms) app.use('/api/v1', otherPrograms);
 
 	app.get('/auth/login', (request: Json, response: Json) => {
 		if (!discord) return response.redirect('/');

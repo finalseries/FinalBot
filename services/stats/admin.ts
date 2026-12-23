@@ -1,4 +1,5 @@
 import type { Json } from '../types.ts';
+const crypto: typeof import('node:crypto') = require('node:crypto');
 const { MessageFlags, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
 const { VOICE }: import('./collector.ts').Api = require('./collector.ts');
 const { COUNTER_KINDS, createCounter, formatCount }: import('./counters.ts').Api = require('./counters.ts');
@@ -9,6 +10,9 @@ const tracker: import('./tracker.ts').Api = require('./tracker.ts');
 import type { GuildConfig, RoleConfig } from './store.ts';
 
 // What /stats-admin does. Every answer is only for whoever asked.
+
+const { homepage }: { homepage: string } = require('../../package.json');
+const API_DOCS = `${homepage.split('#')[0]}/blob/main/docs/api.md`;
 
 type GuildInteraction = import('discord.js').ChatInputCommandInteraction<'cached'>;
 
@@ -109,9 +113,42 @@ async function removeRole(interaction: GuildInteraction) {
 	return `不再自动发放 ${role}。已经有的人会保留。`;
 }
 
+// The API is part of the web page (services/web/api.ts); without the page there is nothing to use a key on.
+const apiAddress = () => (process.env.WEB_PUBLIC_URL ? `${process.env.WEB_PUBLIC_URL.replace(/\/+$/, '')}/api/v1` : null);
+
+// Shown inside other text, so without line breaks and code marks.
+const keyName = (options: GuildInteraction['options']) => options.getString('name', true).replace(/[`*\s]+/g, ' ').trim();
+
+function createKey({ guildId, options, user }: GuildInteraction) {
+	const address = apiAddress();
+	if (!address) return '这个 bot 没有开启网页和 API，要请架设的人先开。';
+	const name = keyName(options);
+	if (!name) return '请填一个名称。';
+	const key = `fb_${crypto.randomBytes(32).toString('base64url')}`;
+	if (!getStore().addApiKey(guildId, { key, name, createdBy: user.id })) return `已经有一把叫「${name}」的密钥。要换新的，先用 \`/stats-admin api-key remove\` 移除。`;
+	return [
+		`已产生密钥「${name}」，**只显示这一次**，请马上存好：`,
+		`\`\`\`\n${key}\n\`\`\``,
+		`网址：\`${address}/guilds/${guildId}/overview\`，请求头带 \`Authorization: Bearer <密钥>\`。[使用说明](<${API_DOCS}>)`,
+		'拿到它的人可以读取这个服务器的全部统计，不要放在网页程式或公开的地方。外泄时用 `/stats-admin api-key remove` 移除。',
+	].join('\n');
+}
+
+function listKeys({ guildId }: GuildInteraction) {
+	const keys = getStore().apiKeys(guildId);
+	if (!keys.length) return '没有密钥。用 `/stats-admin api-key create` 产生。';
+	return keys.map(({ name, createdBy, createdAt }) => `- **${name}**：<@${createdBy}> 在 <t:${Math.floor(createdAt / 1000)}:d> 产生`).join('\n');
+}
+
+function removeKey({ guildId, options }: GuildInteraction) {
+	const name = keyName(options);
+	return getStore().removeApiKey(guildId, name) ? `已移除「${name}」，用它的程式马上读不到资料。` : `没有叫「${name}」的密钥，用 \`/stats-admin api-key list\` 查看。`;
+}
+
 const ERRORS: Record<string, string> = {
 	tooManyCounters: '一个服务器最多 10 个计数频道。',
 	tooManyRoles: '一个服务器最多 10 个活跃身分组。',
+	tooManyApiKeys: '一个服务器最多 5 把密钥，先移除不用的。',
 };
 
 async function run(interaction: GuildInteraction): Promise<string> {
@@ -121,8 +158,11 @@ async function run(interaction: GuildInteraction): Promise<string> {
 	const problem = unavailable(interaction.guildId);
 	if (problem) return problem;
 	if (group === 'ignore') return setIgnored(interaction, command);
-	if ((group === 'role' || command === 'counter') && !getStore().isEnabled(interaction.guildId)) return '统计已停止，请先用 `/stats-admin on` 开启。';
+	if (group === 'api-key' && command === 'list') return listKeys(interaction);
+	if (group === 'api-key' && command === 'remove') return removeKey(interaction);
+	if ((group === 'role' || group === 'api-key' || command === 'counter') && !getStore().isEnabled(interaction.guildId)) return '统计已停止，请先用 `/stats-admin on` 开启。';
 	if (group === 'role') return command === 'add' ? addRole(interaction) : removeRole(interaction);
+	if (group === 'api-key') return createKey(interaction);
 	if (command === 'off') return turnOff(interaction);
 	if (command === 'delete') return deleteAll(interaction);
 	if (command === 'voice') return setVoice(interaction);

@@ -1,4 +1,5 @@
 import type { Json } from '../types.ts';
+const crypto: typeof import('node:crypto') = require('node:crypto');
 const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { DatabaseSync }: typeof import('node:sqlite') = require('node:sqlite');
@@ -15,6 +16,7 @@ import type { Batch } from './collector.ts';
 const PRIVATE_USER = '0';
 const MAX_COUNTERS = 10;
 const MAX_ROLES = 10;
+const MAX_API_KEYS = 5;
 const DAY_HOURS = 24;
 
 // Applied in order, each once; the file remembers how many it has had (user_version). Only ever add to
@@ -59,9 +61,14 @@ const MIGRATIONS = [`
 	CREATE TABLE role_grant (
 		guild_id TEXT, role_id TEXT, user_id TEXT, PRIMARY KEY (guild_id, role_id, user_id)
 	) WITHOUT ROWID;
+`, `
+	CREATE TABLE api_key (
+		hash TEXT PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, created_by TEXT NOT NULL,
+		created_at INTEGER NOT NULL, UNIQUE (guild_id, name)
+	) WITHOUT ROWID;
 `];
 
-const GUILD_TABLES = ['message', 'voice', 'activity', 'member', 'user', 'channel', 'counter', 'role_grant', 'role_rule', 'guild'];
+const GUILD_TABLES = ['message', 'voice', 'activity', 'member', 'user', 'channel', 'counter', 'role_grant', 'role_rule', 'api_key', 'guild'];
 
 interface CounterConfig {
 	channelId: string;
@@ -93,10 +100,11 @@ interface Scope {
 	channelId?: string;
 }
 
-type TopKind = 'message_users' | 'voice_users' | 'message_channels' | 'voice_channels' | 'activities';
+const TOP_KINDS = ['message_users', 'voice_users', 'message_channels', 'voice_channels', 'activities'] as const;
+type TopKind = typeof TOP_KINDS[number];
 type Value = string | number | null;
 
-// The server already has as many counters or roles as it may.
+// The server already has as many counters, roles or API keys as it may.
 class LimitError extends Error {}
 
 function createStore(file: string, { now = Date.now, timeZone }: { now?: () => number; timeZone?: string } = {}) {
@@ -150,6 +158,10 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 	const isEnabled = (guildId: string) => Boolean(one('SELECT 1 FROM guild WHERE guild_id = ? AND enabled = 1', guildId));
 	const enabledGuilds = (): string[] => all('SELECT guild_id FROM guild WHERE enabled = 1').map((row) => row.guild_id);
 	const isPrivate = (userId: string) => Boolean(one('SELECT 1 FROM private_user WHERE user_id = ?', userId));
+
+	// As it was when somebody last talked there. One the bot never counted isn't known to be public.
+	const isPublicChannel = (guildId: string, channelId: string) =>
+		Boolean(one('SELECT 1 FROM channel WHERE guild_id = ? AND channel_id = ? AND public = 1', guildId, channelId));
 
 	// null: statistics were never turned on there.
 	function guildConfig(guildId: string): GuildConfig | null {
@@ -237,6 +249,26 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 			for (const table of ['role_grant', 'role_rule']) run(`DELETE FROM ${table} WHERE guild_id = ? AND role_id = ?`, guildId, roleId);
 		});
 	}
+
+	// Keys for the API (services/web/api.ts) that open one server. Only a hash is kept: the key itself is
+	// shown once, to whoever made it. false: the server already has a key of that name.
+	const hashKey = (key: string) => crypto.createHash('sha256').update(key).digest('hex');
+
+	function addApiKey(guildId: string, { key, name, createdBy }: { key: string; name: string; createdBy: string }): boolean {
+		return together(() => {
+			const names = apiKeys(guildId).map(({ name: taken }) => taken);
+			if (names.includes(name)) return false;
+			if (names.length >= MAX_API_KEYS) throw new LimitError('tooManyApiKeys');
+			run('INSERT INTO api_key VALUES (?, ?, ?, ?, ?)', hashKey(key), guildId, name, createdBy, now());
+			return true;
+		});
+	}
+
+	const apiKeys = (guildId: string): { name: string; createdBy: string; createdAt: number }[] =>
+		all('SELECT name, created_by, created_at FROM api_key WHERE guild_id = ? ORDER BY created_at, name', guildId)
+			.map(({ name, created_by: createdBy, created_at: createdAt }) => ({ name, createdBy, createdAt }));
+	const apiKeyGuild = (key: string): string | null => one('SELECT guild_id FROM api_key WHERE hash = ?', hashKey(key))?.guild_id ?? null;
+	const removeApiKey = (guildId: string, name: string) => run('DELETE FROM api_key WHERE guild_id = ? AND name = ?', guildId, name) > 0;
 
 	// ── Counting ──
 
@@ -443,7 +475,9 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 	}
 
 	return {
+		timeZone: calendar.timeZone,
 		timezoneName: calendar.name,
+		addApiKey, apiKeys, apiKeyGuild, removeApiKey, isPublicChannel,
 		isEnabled, enabledGuilds, isPrivate, guildConfig, turnOn, turnOff, ignore, deleteGuild, setPrivate,
 		addCounter, removeCounter, setRole, removeRole,
 		add, overview, heatmap, top, roleChanges, saveGrants,
@@ -457,7 +491,7 @@ let store: Store | null = null;
 // The one of this process, opened when first needed.
 const getStore = () => (store ??= createStore(path.join(DATA_DIR, 'stats.db')));
 
-const api = { createStore, getStore, LimitError };
+const api = { createStore, getStore, LimitError, TOP_KINDS };
 module.exports = api;
 export type Api = typeof api;
 export type { CounterConfig, GuildConfig, RoleConfig, Store, TopKind };
