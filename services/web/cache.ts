@@ -6,8 +6,10 @@ function createCache<T>(lifetimeMs: number) {
 	return (key: string, load: () => Promise<T>): Promise<T> => {
 		const found = entries.get(key);
 		if (found && Date.now() - found.at < lifetimeMs) return found.value;
-		if (entries.size >= CACHE_LIMIT) entries.clear();
 		const value = load();
+		// Reinsert expired keys at the end so the first key is always the oldest.
+		if (found) entries.delete(key);
+		if (entries.size >= CACHE_LIMIT) entries.delete(entries.keys().next().value!);
 		const entry = { at: Date.now(), value };
 		entries.set(key, entry);
 		value.catch(() => {
