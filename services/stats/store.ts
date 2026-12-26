@@ -4,7 +4,7 @@ const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { DatabaseSync }: typeof import('node:sqlite') = require('node:sqlite');
 const { DATA_DIR }: import('../env.ts').Api = require('../env.ts');
-const { VOICE }: import('./collector.ts').Api = require('./collector.ts');
+const { VOICE, PRIVATE_USER }: import('./collector.ts').Api = require('./collector.ts');
 const { createCalendar, hourOf }: import('./time.ts').Api = require('./time.ts');
 import type { Batch } from './collector.ts';
 
@@ -12,8 +12,6 @@ import type { Batch } from './collector.ts';
 // the web page (web.ts). Counts only: no text, no message ids. What a server ignores (channels, muted or
 // AFK voice time) is left out when reading, so changing it applies to the past too.
 
-// Whoever turned on /stats privacy: their numbers stay in the server's totals under this id.
-const PRIVATE_USER = '0';
 const MAX_COUNTERS = 10;
 const MAX_ROLES = 10;
 const MAX_API_KEYS = 5;

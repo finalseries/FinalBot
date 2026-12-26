@@ -168,7 +168,7 @@ const api = {
 	startTracking,
 	setPrivate(userId: string, enabled: boolean) {
 		const store = getStore();
-		if (!enabled && store.isPrivate(userId)) collector.flushBeforePublic();
+		if (!enabled && store.isPrivate(userId)) collector.flushBeforePublic(userId);
 		store.setPrivate(userId, enabled);
 	},
 	forget: collector.forget,

@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { createCollector, VOICE } = require('../services/stats/collector.ts');
+const { createCollector, VOICE, PRIVATE_USER } = require('../services/stats/collector.ts');
 const { drawDailyChart, scaleFor, formatTick } = require('../services/stats/chart.ts');
 
 const MINUTE = 60 * 1000;
@@ -122,11 +122,28 @@ test('the scale ends on a round number at or above the highest value', () => {
 
 test('ending privacy splits ongoing voice time across guilds without losing the session', () => {
 	const { collector, sent, clock } = setup();
-	for (const guild of ['a', 'b']) collector.voiceNow(guild, [{ channelId: 'c', userId: 'u', state: 0 }]);
+	const present = ['u', 'other'].map((userId) => ({ channelId: 'c', userId, state: 0 }));
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, present);
 	clock.at += 15000;
-	collector.flushBeforePublic();
+	collector.flushBeforePublic('u');
 	clock.at += 30000;
 	for (const guild of ['a', 'b']) collector.voiceNow(guild, []);
 	collector.flush();
-	assert.deepEqual(sent.map((batch) => batch.voice.map((row) => row.seconds)), [[15, 15], [30, 30]]);
+	assert.equal(sent.length, 1);
+	for (const guild of ['a', 'b']) {
+		const rows = sent[0].voice.filter(({ guildId }) => guildId === guild);
+		assert.deepEqual(rows.map(({ userId, seconds }) => [userId, seconds]), [[PRIVATE_USER, 15], ['u', 30], ['other', 45]]);
+	}
+});
+
+test('privacy changes cannot turn a stale voice roster into a new reading', () => {
+	const { collector, sent, clock } = setup();
+	collector.voiceNow('a', [{ channelId: 'c', userId: 'u', state: 0 }]);
+	collector.voiceNow('b', [{ channelId: 'c', userId: 'other', state: 0 }]);
+	clock.at += 4 * MINUTE;
+	collector.flushBeforePublic('u');
+	clock.at += 4 * MINUTE;
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, []);
+	collector.flush();
+	assert.deepEqual(sent, []);
 });

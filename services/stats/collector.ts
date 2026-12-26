@@ -8,6 +8,9 @@ const { HOUR_MS, hourOf }: import('./time.ts').Api = require('./time.ts');
 // of them count can be changed later.
 const VOICE = { muted: 1, deafened: 2, alone: 4, afk: 8 } as const;
 
+// Anonymous counts stay in server totals under this id.
+const PRIVATE_USER = '0';
+
 // Longer than this without a tick, the computer was asleep: nobody knows who was there.
 const MAX_GAP_MS = 5 * 60 * 1000;
 
@@ -40,7 +43,7 @@ const KINDS: Kind[] = ['messages', 'voice', 'activities', 'members', 'users', 'c
 
 function createCollector({ save, now = Date.now }: { save: (batch: Batch) => void; now?: () => number }) {
 	const rows = Object.fromEntries(KINDS.map((kind) => [kind, new Map<string, Json>()])) as Record<Kind, Map<string, Json>>;
-	const voice = new Map<string, { at: number; present: VoicePresence[] }>();
+	const voice = new Map<string, { at: number; present: VoicePresence[]; privateUntil?: Map<string, number> }>();
 
 	function row(kind: Kind, key: Record<string, string | number>): Json {
 		const id = JSON.stringify(Object.values(key));
@@ -63,12 +66,14 @@ function createCollector({ save, now = Date.now }: { save: (batch: Batch) => voi
 		const at = now();
 		const last = voice.get(guildId);
 		if (last && at - last.at <= MAX_GAP_MS) {
-			for (let from = last.at; from < at;) {
-				const until = Math.min(at, (hourOf(from) + 1) * HOUR_MS);
-				for (const { userId, channelId, state } of last.present) {
-					add('voice', { guildId, hour: hourOf(from), channelId, userId, state }, 'ms', until - from);
+			for (const { userId, channelId, state } of last.present) {
+				const privateUntil = last.privateUntil?.get(userId) ?? last.at;
+				for (let from = last.at; from < at;) {
+					const hidden = from < privateUntil;
+					const until = Math.min(at, (hourOf(from) + 1) * HOUR_MS, hidden ? privateUntil : Infinity);
+					add('voice', { guildId, hour: hourOf(from), channelId, userId: hidden ? PRIVATE_USER : userId, state }, 'ms', until - from);
+					from = until;
 				}
-				from = until;
 			}
 		}
 		if (present.length) voice.set(guildId, { at, present });
@@ -108,16 +113,21 @@ function createCollector({ save, now = Date.now }: { save: (batch: Batch) => voi
 		for (const kind of KINDS) rows[kind].clear();
 	}
 
-	// Cut ongoing sessions before the store stops anonymizing the user.
-	function flushBeforePublic() {
-		for (const [guildId, { present }] of voice) voiceNow(guildId, present);
+	// Flush known counts while still private. Only a real voice reading can confirm the gap was short enough.
+	function flushBeforePublic(userId: string) {
 		flush();
+		const at = now();
+		for (const last of voice.values()) {
+			if (!last.present.some((person) => person.userId === userId)) continue;
+			last.privateUntil ??= new Map();
+			last.privateUntil.set(userId, at);
+		}
 	}
 
 	return { flushBeforePublic, message, voiceNow, activity, members, user, channel, forget, flush };
 }
 
-const api = { createCollector, VOICE };
+const api = { createCollector, VOICE, PRIVATE_USER };
 module.exports = api;
 export type Api = typeof api;
 export type { Batch, VoicePresence };

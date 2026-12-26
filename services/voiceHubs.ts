@@ -1,6 +1,6 @@
 const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
-const { ChannelType, Events }: typeof import('discord.js') = require('discord.js');
+const { ChannelType, Events, RESTJSONErrorCodes }: typeof import('discord.js') = require('discord.js');
 
 // "Join to create" voice channels. A hub is a voice channel limited to one person: whoever joins
 // it gets a new voice channel of their own (no user limit) and is moved there. Those rooms are
@@ -10,6 +10,7 @@ const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
 const STORE_PATH = path.join(DATA_DIR, 'voice-hubs.json');
 const EMPTY_DELETE_MS = 10 * 1000;
 const DELETE_RETRY_MS = 60 * 1000;
+const DELETE_ATTEMPTS = 3;
 
 type VoiceBasedChannel = import('discord.js').VoiceBasedChannel;
 
@@ -73,7 +74,7 @@ async function createHub(guild: import('discord.js').Guild, { name, parent }: { 
 }
 
 // Deletes a room once it has stayed empty for EMPTY_DELETE_MS; anyone joining meanwhile cancels it.
-function scheduleDelete(room: VoiceBasedChannel, delay = EMPTY_DELETE_MS) {
+function scheduleDelete(room: VoiceBasedChannel, attempt = 1) {
 	if (!rooms.has(room.id) || deleteTimers.has(room.id)) return;
 	deleteTimers.set(
 		room.id,
@@ -91,10 +92,14 @@ function scheduleDelete(room: VoiceBasedChannel, delay = EMPTY_DELETE_MS) {
 				console.log(`[voice] Deleted empty room "${current.name}"`);
 			}
 			catch (error) {
+				if (error.code === RESTJSONErrorCodes.UnknownChannel) {
+					forget(room.id);
+					return;
+				}
 				console.warn(`[voice] Could not delete room "${current.name}":`, error.message);
-				if (!current.members.size) scheduleDelete(current, DELETE_RETRY_MS);
+				if (attempt < DELETE_ATTEMPTS && !current.members.size) scheduleDelete(current, attempt + 1);
 			}
-		}, delay),
+		}, attempt === 1 ? EMPTY_DELETE_MS : DELETE_RETRY_MS),
 	);
 }
 
