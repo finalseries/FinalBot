@@ -51,7 +51,8 @@ async function start(t, { keys = [KEY], discord, now } = {}) {
 		users: [{ guildId: GUILD, userId: MEMBER, name: 'Mia', avatarUrl: null }],
 		channels: [{ guildId: GUILD, channelId: OPEN, name: 'general', public: true }, { guildId: GUILD, channelId: HIDDEN, name: 'staff', public: false }],
 	});
-	const api = keys && createApi({ keys, store, directory: createDirectory(rest), dataDir, server: 'https://bot.test', now });
+	const directory = createDirectory(rest);
+	const api = keys && createApi({ keys, store, directory, dataDir, server: 'https://bot.test', now });
 	const server = createWebApp({ discord: null, store, secret: 's'.repeat(32), secure: true, distDir: dataDir, sourceUrl: '', api }).listen(0, '127.0.0.1');
 	await new Promise((resolve) => server.once('listening', resolve));
 	t.after(() => {
@@ -63,7 +64,7 @@ async function start(t, { keys = [KEY], discord, now } = {}) {
 		const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1${url}`, { headers: key ? { authorization: `Bearer ${key}` } : {} });
 		return { status: response.status, body: await response.json(), headers: response.headers };
 	};
-	return { get, asked, dataDir, store, routes: api ? api.stack.flatMap(({ route }) => (route ? [route.path] : [])) : [] };
+	return { get, asked, dataDir, store, directory, routes: api ? api.stack.flatMap(({ route }) => (route ? [route.path] : [])) : [] };
 }
 
 test('only a key opens the API', async (t) => {
@@ -98,6 +99,8 @@ test('a server\'s own key opens that server only, until it is removed', async (t
 	assert.equal((await get(`/guilds/${GUILD}/overview?viewer=${OWNER}&channel=${HIDDEN}`, key)).status, 404);
 	store.turnOff(GUILD);
 	assert.equal((await get(`/guilds/${GUILD}/overview`, key)).status, 404);
+	assert.deepEqual((await get('/guilds?viewer=invalid', key)).body, []);
+	assert.equal((await get(`/guilds/${GUILD}?viewer=invalid`, key)).status, 400);
 	store.removeApiKey(GUILD, 'site');
 	assert.equal((await get('/', key)).status, 401);
 });
@@ -172,6 +175,31 @@ test('servers: all of them, or the ones a viewer manages', async (t) => {
 	assert.equal((await get(`/guilds/${GUILD}`)).body.name, 'First');
 });
 
+test('a large list reads the key scope once and checks each server for the viewer in order', async (t) => {
+	const { get, store, directory } = await start(t);
+	for (let i = 0; i < 500; i++) store.turnOn(String(200000000000000000n + BigInt(i)));
+	const ids = store.enabledGuilds();
+	const reads = t.mock.method(store, 'enabledGuilds');
+	const guilds = t.mock.method(directory, 'guild');
+	const access = t.mock.method(directory, 'access');
+	const { body } = await get(`/guilds?viewer=${MANAGER}`);
+	assert.equal(reads.mock.callCount(), 1);
+	assert.deepEqual(guilds.mock.calls.map((call) => call.arguments[0]), ids);
+	assert.deepEqual(access.mock.calls.map((call) => call.arguments), ids.map((id) => [id, MANAGER]));
+	assert.deepEqual(body.map(({ id }) => id), [GUILD]);
+});
+
+test('each list rechecks access and skips servers switched off since the last request', async (t) => {
+	const { get, store, directory } = await start(t);
+	const access = t.mock.method(directory, 'access', async () => ({ seesAll: false }));
+	const list = async () => (await get(`/guilds?viewer=${MANAGER}`)).body.map(({ id }) => id);
+	assert.deepEqual(await list(), [GUILD, OTHER]);
+	access.mock.mockImplementation(async (id) => id === OTHER ? null : { seesAll: false });
+	assert.deepEqual(await list(), [GUILD]);
+	store.turnOff(GUILD);
+	assert.deepEqual(await list(), []);
+});
+
 test('a viewer without the right, a server that is off and one that is not there look the same', async (t) => {
 	const { get } = await start(t);
 	for (const url of [`/guilds/${GUILD}/overview?viewer=${MEMBER}`, `/guilds/${OFF}/overview`, `/guilds/${GONE}/heatmap`, '/guilds/199999999999999999/settings', `/guilds/${GUILD}/top/secrets`, '/nothing']) {
@@ -224,6 +252,23 @@ test('settings of this server only', async (t) => {
 	fs.writeFileSync(path.join(dataDir, 'voice-hubs.json'), JSON.stringify({ hubs: { c: GUILD, d: OTHER } }));
 	const { body } = await get(`/guilds/${GUILD}/settings`);
 	assert.deepEqual([body.statistics.ignoredChannels, body.autoParseChannels, body.voiceHubs], [[OPEN], ['a'], ['c']]);
+});
+
+test('a slow Discord disconnect fails the list, then a retry returns servers in order', async (t) => {
+	t.mock.method(console, 'warn', () => undefined);
+	let down = true;
+	const { get } = await start(t, { discord: async (route) => {
+		const id = route.split('/')[2];
+		if (id === GUILD) {
+			await new Promise((resolve) => setImmediate(resolve));
+			if (down) throw new Error('connection reset');
+		}
+		return guild(id, id);
+	} });
+	const failed = await get('/guilds');
+	assert.deepEqual([failed.status, failed.body], [502, { error: 'unavailable' }]);
+	down = false;
+	assert.deepEqual((await get('/guilds')).body.map(({ id }) => id), [GUILD, OTHER, GONE]);
 });
 
 test('when Discord is down the answer says so, and the next request asks again', async (t) => {
