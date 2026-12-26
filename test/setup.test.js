@@ -35,7 +35,11 @@ test('the start says what is on and how to turn on the rest', () => {
 });
 
 test('with only a token, commands that need more are not offered', () => {
-	const script = 'console.log(JSON.stringify(require("./host/collectCommands.ts").collectCommands().commands.map((c) => c.data.name).sort()))';
+	const script = `
+		const { commands } = require('./host/collectCommands.ts').collectCommands();
+		require('node:assert/strict').equal(require.cache[require.resolve('ccxt')], undefined);
+		console.log(JSON.stringify(commands.map((c) => c.data.name).sort()));
+	`;
 	const names = (env) => JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', script], {
 		cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
 	}).trim().split('\n').at(-1));
