@@ -30,9 +30,9 @@
 		"docker:release": "node scripts/docker-publish.ts latest",
 		"format": "prettier --write .",
 		"format:check": "prettier --check .",
-		"test": "node --test \"test/*.test.js\"",
-		"lint": "eslint .",
-		"typecheck": "tsc --noEmit",
+		"test": "node scripts/test.ts",
+		"lint": "eslint . --cache --cache-strategy content --cache-location node_modules/.cache/finalbot.eslintcache",
+		"typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/finalbot.tsbuildinfo",
 		"check": "npm run lint && npm run typecheck && npm test",
 		"movies:import": "doppler run -p finalbot -c dev -- node scripts/import-movies.ts --confirm-dev"
 	},
