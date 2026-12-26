@@ -38,7 +38,9 @@ function updateMovie(userId: string, tmdbId: string | number, fields: Partial<Mo
 async function readCache(namespace: string, keys: (string | number)[]): Promise<Record<string, Json>> {
 	const result = {};
 	for (let i = 0; i < keys.length; i += 200) {
-		Object.assign(result, await movieRequest('POST', `/cache/${namespace}/read`, { keys: keys.slice(i, i + 200).map(String) }));
+		const page = await movieRequest('POST', `/cache/${namespace}/read`, { keys: keys.slice(i, i + 200).map(String) });
+		if (!page || typeof page !== 'object' || Array.isArray(page)) throw new Error('Invalid movie cache response');
+		Object.assign(result, page);
 	}
 	return result;
 }

@@ -1,7 +1,7 @@
 import type { Json } from '../types.ts';
 import type { HistoryItem, Taste } from './types.ts';
 const tmdb: import('./tmdb.ts').Api = require('./tmdb.ts');
-const { embeddingsEnabled, embeddingText, embed, cachedVector, cosine }: import('./embeddings.ts').Api = require('./embeddings.ts');
+const { embeddingsEnabled, embeddingText, embed, embedHistory, cachedVector, cosine }: import('./embeddings.ts').Api = require('./embeddings.ts');
 const { SYSTEM_CALLER, withAiCaller }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
 
 // For each candidate, the most similar titles in the user's own history (movies and rated shows),
@@ -39,12 +39,17 @@ async function textsFor(refs: TitleRef[]) {
 	return texts;
 }
 
-// History vectors are made once and reused (old titles' text doesn't change); candidates are
-// re-checked every run, so an upcoming movie's vector improves as TMDB fills in its details.
-async function loadVectors(refs: TitleRef[], refresh: boolean): Promise<Map<string, number[]>> {
-	const missing = refresh ? refs : refs.filter((ref) => !cachedVector(keyOf(ref.type, ref.id)));
-	if (missing.length) await embed(await textsFor(missing));
-	return new Map(refs.map((ref): [string, number[] | null] => [keyOf(ref.type, ref.id), cachedVector(keyOf(ref.type, ref.id))]).filter((pair): pair is [string, number[]] => Boolean(pair[1])));
+// Re-check candidates every run. History checks are incremental and skip those same keys.
+async function loadVectors(refs: TitleRef[], refresh: boolean, candidates = new Set<string>()): Promise<Map<string, number[]>> {
+	const titles = new Map(refs.map((ref) => [keyOf(ref.type, ref.id), ref]));
+	if (refresh) await embed(await textsFor([...titles.values()]));
+	else await embedHistory(titles, textsFor, candidates);
+	const vectors = new Map<string, number[]>();
+	for (const key of titles.keys()) {
+		const vector = cachedVector(key);
+		if (vector) vectors.set(key, vector);
+	}
+	return vectors;
 }
 
 // Resolves to Map(candidate tmdb id -> [{ type, title, rating, similarity }]).
@@ -52,7 +57,8 @@ async function findSimilarHistory(taste: Taste, candidateDetails: Json[]): Promi
 	if (!embeddingsEnabled || !candidateDetails.length) return new Map();
 	try {
 		// The user's own history is their cost; new releases' vectors are shared by every subscriber.
-		const history = await loadVectors(taste.historyItems, false);
+		const candidateKeys = new Set(candidateDetails.map((details) => keyOf('movie', details.id)));
+		const history = await loadVectors(taste.historyItems, false, candidateKeys);
 		const candidates = await withAiCaller(SYSTEM_CALLER, () =>
 			loadVectors(candidateDetails.map((details) => ({ type: 'movie', id: details.id })), true),
 		);
