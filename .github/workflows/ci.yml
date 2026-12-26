@@ -27,10 +27,6 @@ jobs:
           node-version: 22
           cache: npm
 
-      # test/ytdlp-stub.test.js is skipped without ffmpeg.
-      - name: 安装 ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
-
       - run: npm ci
 
       - run: npm run lint
@@ -69,6 +65,15 @@ jobs:
       - name: 工具都在镜像里
         run: |
           docker run --rm --entrypoint sh finalbot:ci -ec 'node --version; yt-dlp --version; ffmpeg -version | head -1; doppler --version'
+
+      # Use the same FFmpeg as production. Check both tools first so missing binaries can't skip tests.
+      - name: 用镜像里的 ffmpeg 和 ffprobe 验证影片与重试
+        run: |
+          docker run --rm --entrypoint sh finalbot:ci -ec '
+            ffmpeg -version >/dev/null
+            ffprobe -version >/dev/null
+            node --test test/fallback-chain.test.js test/ytdlp-stub.test.js
+          '
 
       # Without a token the bot loads every module and command, then stops at the login.
       - name: Discord bot 载入到登录为止
