@@ -42,21 +42,7 @@ async function fetchFacebookPreview(url: string, dir: string, maxBytes: number, 
 	};
 }
 
-// Try the video first (any post may contain one); photo posts make yt-dlp fail quickly,
-// and fall back to the link preview.
-async function fetchFacebookPost(url: string, dir: string, maxBytes: number, onStage?: OnStage) {
-	try {
-		return await fetchFacebookVideo(url, dir, maxBytes, onStage);
-	}
-	catch (error) {
-		if (error.code === 'VIDEO_TOO_LONG') throw error;
-		mediaLog.warn(`no video (${error.message}); falling back to link preview`);
-	}
-	return fetchFacebookPreview(url, dir, maxBytes, onStage);
-}
-
 const api = {
-	fetchFacebookPost,
 	fetchFacebookVideo,
 	fetchFacebookPreview,
 };
