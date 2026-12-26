@@ -227,6 +227,15 @@ test('API keys: made once, listed without the key, and removed', async (t) => {
 	assert.equal((await remove()).status, 200);
 	assert.equal(store.apiKeyGuild(key), null);
 	assert.equal((await remove()).status, 404);
+
+	for (const name of ['.', '..', 'a/b?x&y+z']) {
+		const created = await make(name);
+		assert.equal(created.status, 201);
+		const { key: token } = await created.json();
+		const removed = await get('/api/guilds/1/keys?name=' + encodeURIComponent(name), cookie, { method: 'DELETE', headers: { ...PAGE, cookie } });
+		assert.equal(removed.status, 200);
+		assert.equal(store.apiKeyGuild(token), null);
+	}
 });
 
 test('API keys: only from this page, signed in, with the permission right now', async (t) => {
