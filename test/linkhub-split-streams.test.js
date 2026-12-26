@@ -8,8 +8,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { downloadItem, fetchViaLinkHub, pickVideoFormat } = require('../services/sites/linkhub.ts');
-const { createFallbackChain, createRepairState } = require('../services/sites/chain.ts');
+const { downloadItem, pickVideoFormat } = require('../services/sites/linkhub.ts');
+const { buildRungs, createFallbackChain, createRepairState } = require('../services/sites/chain.ts');
 
 const FB_URL = 'https://www.facebook.com/share/r/19xsPYpwC5/';
 let dir;
@@ -72,6 +72,15 @@ test('a video-only pick when the item also has an audio-only stream fails instea
 	assert.deepEqual(fetched, [], 'nothing was downloaded');
 });
 
+test('an audio-first response is never passed off as a video', async () => {
+	fakeGateway(null);
+	const item = facebookReel();
+	item.formats = [item.formats[3], item.formats[0]];
+	await assert.rejects(downloadItem(item, dir, 1, 49_000_000), { code: 'SPLIT_STREAMS' });
+	assert.equal(pickVideoFormat(item.formats.slice(0, 1), 49_000_000), null);
+	assert.deepEqual(fetched, []);
+});
+
 test('a video-only stream is still used when the item has no audio stream at all', async () => {
 	fakeGateway(null);
 	const item = facebookReel();
@@ -101,7 +110,7 @@ test('a combined format is picked as before and nothing fails', async () => {
 	assert.deepEqual(fetched, ['/v1/download?t=both']);
 });
 
-test('in the chain, LinkHub fails on the split reel and the site\'s own parser delivers the video', async () => {
+test('in the chain, LinkHub fails on the split reel and the preview runs after the initial video attempt failed', async () => {
 	fakeGateway(facebookReel());
 	let localCalls = 0;
 	const local = async (url, rungDir) => {
@@ -112,10 +121,7 @@ test('in the chain, LinkHub fails on the split reel and the site\'s own parser d
 	};
 	const chain = createFallbackChain({
 		site: 'Facebook',
-		rungs: [
-			{ name: 'linkhub', repair: false, enabled: () => true, run: fetchViaLinkHub },
-			{ name: 'local', repair: false, enabled: () => true, run: local },
-		],
+		rungs: buildRungs(local, { first: async () => { throw new Error('local video failed'); } }),
 		state: createRepairState(() => 1_000_000),
 		now: () => 1_000_000,
 		isBusy: () => false,

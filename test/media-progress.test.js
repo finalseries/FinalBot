@@ -23,6 +23,8 @@ const tracked = 'https://vt.tiktok.com/Example?utm_source=share';
 const short = 'https://youtu.be/abcdefghijk';
 const long = 'https://www.youtube.com/watch?v=abcdefghijk&feature=share';
 const result = {
+	author: '',
+	compressed: false,
 	files: [{ path: '/tmp/video.mp4', name: 'video.mp4' }],
 	text: '',
 	log: { info: () => undefined, warn: () => undefined },
@@ -114,7 +116,7 @@ test('auto, menu and /x share reservations through upload, scoped to the actual 
 		await finish.promise;
 	};
 	const first = menu.execute(interaction);
-	await uploading.promise;
+	assert.equal(await Promise.race([uploading.promise.then(() => true), first.then(() => false)]), true, 'upload never started');
 	t.mock.timers.tick(5000);
 	assert.deepEqual(target.events, ['⏳']);
 	const duplicate = command(long);
@@ -241,7 +243,7 @@ test('completed links can run again while a later link still needs the same reac
 	const original = source(`${video} ${short}`);
 	original.id = 'same-message';
 	const first = autoParseMessage(original);
-	await second.promise;
+	assert.equal(await Promise.race([second.promise.then(() => true), first.then(() => false)]), true, 'second upload never started');
 	t.mock.timers.tick(5000);
 	await menu.execute(command(video, 'channel', { ...original }));
 	assert.deepEqual(downloads, [video, short, video]);

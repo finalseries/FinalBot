@@ -9,6 +9,7 @@ const { extractMediaUrls, downloadMedia, findSupportedSite }: import('./services
 const { setBusyProbe }: import('./services/sites/chain.ts').Api = require('./services/sites/chain.ts');
 const { PUBLIC_MEDIA_DIR, publishFiles, startMediaCleanup }: import('./services/publicMedia.ts').Api = require('./services/publicMedia.ts');
 const {
+	adminApiEnabled,
 	reportJoin,
 	reportLeave,
 	reportActivity,
@@ -70,26 +71,19 @@ async function buildMessagesForUrl(url: string, limit: number) {
 	const media = await downloadMedia(url, MAX_MEDIA_BYTES, undefined, { allowLowQualityYouTube: true });
 	try {
 		const messages: LineMessage[] = [{ type: 'text', text: formatText(media) }];
-		const published = await publishFiles(media.files);
+		const published = await publishFiles(media.files, limit - 1);
+		if (media.files.length && !published.length) {
+			throw Object.assign(new Error('No supported LINE attachment'), { userMessage: '档案格式或大小不符合 LINE 限制，请查看原链接' });
+		}
 		media.log.info(`published ${published.length} file(s) for LINE`);
 		for (const file of published) {
-			if (messages.length === limit) break;
-			if (file.previewUrlPath) {
-				messages.push({
-					type: 'video',
-					originalContentUrl: mediaUrl(file.urlPath),
-					previewImageUrl: mediaUrl(file.previewUrlPath),
-				});
-			}
-			else if (/\.(?:jpe?g|png)$/i.test(file.name)) {
-				messages.push({
-					type: 'image',
-					originalContentUrl: mediaUrl(file.urlPath),
-					previewImageUrl: mediaUrl(file.urlPath),
-				});
-			}
+			messages.push({
+				type: file.type,
+				originalContentUrl: mediaUrl(file.urlPath),
+				previewImageUrl: mediaUrl(file.previewUrlPath),
+			});
 		}
-		return { messages, fileCount: messages.length - 1, compressed: Boolean(media.compressed) };
+		return { messages, fileCount: published.length, compressed: Boolean(media.compressed) };
 	}
 	finally {
 		await media.cleanup();
@@ -100,14 +94,23 @@ function getChatId(source: Json) {
 	return source.groupId ?? source.roomId ?? source.userId;
 }
 
+function invalidReplyToken(error: unknown) {
+	if (!(error instanceof HTTPFetchError) || error.status !== 400) return false;
+	try {
+		return JSON.parse(error.body)?.message === 'Invalid reply token';
+	}
+	catch {
+		return false;
+	}
+}
+
 async function sendMessages(event: Json, messages: LineMessage[]) {
 	try {
 		await client.replyMessage({ replyToken: event.replyToken, messages });
 	}
 	catch (error) {
-		const expired = error instanceof HTTPFetchError && error.status === 400;
-		if (!expired || !pushFallbackEnabled) throw error;
-		console.warn('LINE reply token expired, falling back to push.');
+		if (!pushFallbackEnabled || !invalidReplyToken(error)) throw error;
+		console.warn('LINE reply token invalid, falling back to push.');
 		await client.pushMessage({ to: getChatId(event.source), messages });
 	}
 }
@@ -127,6 +130,7 @@ async function loadAdminGroup(groupId: string) {
 }
 
 async function reportGroupEvent(event: Json) {
+	if (!adminApiEnabled) return;
 	const groupId = event.source.type === 'group' ? event.source.groupId : null;
 	if (!groupId) return;
 	if (event.type === 'join') {
@@ -156,6 +160,7 @@ async function loadUserName(source: Json) {
 }
 
 async function reportParses(source: Json, results: ParseResult[]) {
+	if (!adminApiEnabled) return;
 	const userName = await loadUserName(source);
 	for (const entry of results) {
 		reportParse({

@@ -281,3 +281,15 @@ test('discord.js MessagePayload serializes flags as numeric SUPPRESS_EMBEDS (4) 
 		assert.equal(body.attachments.length, 1);
 	}
 });
+
+test('the full caption stays under the limit without truncating its link, footer or a surrogate pair', () => {
+	const url = X_ISSUE_URL + '&tracking=' + 'a'.repeat(510);
+	const media = { author: 'Author', text: '🎬'.repeat(1500), compressed: true, note: 'preview' };
+	for (const author of [media.author, 'a'.repeat(2500)]) {
+		const caption = formatCaption({ ...media, author }, url, '123456789012345678');
+		assert.ok(caption.length <= 2000);
+		assert.equal(CAPTION_LINK_FOR_TESTS.exec(caption.split('\n')[0])?.[1], url);
+		assert.equal(caption.isWellFormed(), true);
+		assert.match(caption, /已压缩\n-# preview$/);
+	}
+});

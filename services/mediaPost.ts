@@ -49,8 +49,14 @@ function getInteractionUploadLimitBytes(interaction: MediaInteraction) {
 	return Math.floor(limit * 0.98);
 }
 
-// Leaves room under Discord's 2000-character message limit for the author and link lines.
+const MESSAGE_LIMIT = 2000;
 const MAX_TEXT_LENGTH = 1500;
+
+function truncate(value: string, limit: number) {
+	if (limit <= 0) return '';
+	if (value.length <= limit) return value;
+	return value.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
+}
 
 // The original link message may get deleted, so the caption carries the link (and sharer if given).
 // The first line of everything the bot posts about a link, result or not: the link itself (in <> so Discord
@@ -68,16 +74,16 @@ function linkLine(url: string, sharerId?: string | null) {
 }
 
 function formatCaption(media: Pick<MediaResult, 'author' | 'text' | 'compressed' | 'note'>, url: string, sharerId?: string | null) {
-	const text = media.text.length > MAX_TEXT_LENGTH ? `${media.text.slice(0, MAX_TEXT_LENGTH)}…` : media.text;
-	return [
-		linkLine(url, sharerId),
-		media.author ? `**${media.author}**` : null,
-		text || null,
+	const link = linkLine(url, sharerId);
+	const footer = [
 		media.compressed ? '-# 原片超过上传上限，已压缩' : null,
 		media.note ? `-# ${media.note}` : null,
-	]
-		.filter(Boolean)
-		.join('\n');
+	].filter(Boolean).join('\n');
+	const available = MESSAGE_LIMIT - link.length - (footer ? footer.length + 1 : 0);
+	const author = media.author ? truncate(media.author, available - 5) : '';
+	const title = author ? `**${author}**` : '';
+	const text = truncate(media.text, Math.min(MAX_TEXT_LENGTH, available - (title ? title.length + 1 : 0) - 1));
+	return truncate([link, title, text, footer].filter(Boolean).join('\n'), MESSAGE_LIMIT);
 }
 
 // Who asked for a parse, for the admin's parse log.
@@ -124,11 +130,16 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 	let pendingEdit: Promise<import('discord.js').Message | void> = Promise.resolve();
 	const setStatus = (content: string | Payload) => {
 		pendingEdit = pendingEdit
-			.then(() => update(content))
+			.then(() => update(typeof content === 'string' || !content.content ? content : { ...content, content: truncate(content.content, MESSAGE_LIMIT) }))
 			.catch((error) => console.warn('Media status edit failed:', error.message));
 		return pendingEdit;
 	};
 
+	// A truncated source link would be unusable after auto-parse deletes the original.
+	if (linkLine(url, sharerId).length > MESSAGE_LIMIT) {
+		await setStatus('链接太长，无法完整显示，请改用短链接。');
+		return false;
+	}
 	if (isMediaQueueFull()) {
 		reportBusy(url, logContext);
 		await setStatus({
@@ -298,13 +309,9 @@ const api = {
 	autoParseMessage,
 	finishActivePosts,
 	INITIAL_STATUS,
-	isMediaQueueFull,
-	getGuildUploadLimitBytes,
 	postMedia,
 	postMediaForInteraction,
 	postMediaForMessage,
-	parseLogContext,
-	reportBusy,
 	// For tests.
 	formatCaption,
 };

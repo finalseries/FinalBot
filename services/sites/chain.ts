@@ -296,7 +296,6 @@ const api = {
 	createRepairState,
 	normalizeUrlKey,
 	setBusyProbe,
-	TOTAL_BUDGET_MS,
 };
 module.exports = api;
 export type Api = typeof api;

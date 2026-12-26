@@ -1,7 +1,6 @@
 import type { OnStage } from '../types.ts';
 const { fetchVideo }: import('./video.ts').Api = require('./video.ts');
-const { fetchOpenGraph, downloadImage, PREVIEW_NOTE }: import('./openGraph.ts').Api = require('./openGraph.ts');
-const { mediaLog }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
+const { fetchOpenGraph, previewResult }: import('./openGraph.ts').Api = require('./openGraph.ts');
 
 const IMAGE_URL_PATTERN = /^https:\/\/[\w.-]+\.(?:fbcdn\.net|fbsbx\.com)\//i;
 
@@ -20,8 +19,6 @@ async function fetchFacebookVideo(url: string, dir: string, maxBytes: number, on
 // Photo/text posts: the link preview gives the author, text and first image.
 async function fetchFacebookPreview(url: string, dir: string, maxBytes: number, onStage?: OnStage) {
 	const meta = await fetchOpenGraph(url);
-	// Only the length of the page title: the log is read by the reproduction tooling, and page text stays out of it.
-	mediaLog.info(`link preview: title ${(meta['og:title'] ?? '').length} chars, image ${meta['og:image'] ? 'yes' : 'no'}`);
 	const author = meta['og:title'] ?? '';
 	const text = meta['og:description'] ?? '';
 	const imageUrl = meta['og:image'] ?? '';
@@ -30,16 +27,7 @@ async function fetchFacebookPreview(url: string, dir: string, maxBytes: number, 
 		throw new Error('Facebook post is private or unavailable without login');
 	}
 
-	onStage?.('downloading');
-	const image = await downloadImage(imageUrl, IMAGE_URL_PATTERN, dir, maxBytes);
-
-	return {
-		files: image ? [image] : [],
-		author,
-		text,
-		note: PREVIEW_NOTE,
-		compressed: false,
-	};
+	return previewResult(author, text, imageUrl, IMAGE_URL_PATTERN, dir, maxBytes, onStage);
 }
 
 const api = {
