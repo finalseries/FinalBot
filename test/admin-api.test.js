@@ -5,6 +5,23 @@ process.env.ADMIN_API_URL = 'https://admin.test';
 process.env.ADMIN_API_TOKEN = 'test';
 const admin = require('../services/adminApi.ts');
 
+test('only complete portfolio snapshots replace the last balance in admin', async (t) => {
+	const warn = t.mock.method(console, 'warn', () => undefined);
+	const send = t.mock.method(global, 'fetch', async () => Response.json({ success: true }));
+	const exchanges = [{ exchange: 'bybit', type: 'spot', total: 100 }];
+	await admin.reportPortfolio({ exchanges, failures: ['bybit earn'] });
+	await admin.reportPortfolio({ exchanges: [], failures: [] });
+	assert.equal(send.mock.callCount(), 0);
+	assert.match(warn.mock.calls[0].arguments.join(' '), /bybit earn/);
+	assert.match(warn.mock.calls[1].arguments.join(' '), /no accounts/);
+	await admin.reportPortfolio({ exchanges, total: 100, failures: [] });
+	assert.equal(send.mock.callCount(), 1);
+	const payload = JSON.parse(send.mock.calls[0].arguments[1].body);
+	assert.equal(payload.total_usdt, 100);
+	assert.deepEqual(payload.accounts, exchanges);
+	assert.deepEqual(payload.failures, []);
+});
+
 test('logs arriving during a failed flush do not bypass backoff or the queue cap', async (t) => {
 	const timers = [];
 	t.mock.method(global, 'setTimeout', (fn, delay) => {

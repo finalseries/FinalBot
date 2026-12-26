@@ -96,8 +96,7 @@ function toAdminGroup(guild: import('discord.js').Guild) {
 
 async function reportPortfolioToAdmin() {
 	try {
-		const snapshot = await getPortfolioSnapshot('all');
-		if (snapshot.exchanges.length && !snapshot.failures.length) await reportPortfolio(snapshot);
+		await reportPortfolio(await getPortfolioSnapshot('all'));
 	}
 	catch (error) {
 		console.warn('Portfolio report to the admin failed:', error.message);

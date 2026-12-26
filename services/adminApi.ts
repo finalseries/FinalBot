@@ -109,6 +109,11 @@ async function reportActivity(platform: Platform, externalId: string, loadGroup?
 // snapshot: the result of services/portfolio.ts getPortfolioSnapshot('all').
 // Only totals per account are sent; holdings stay in the bot.
 function reportPortfolio(snapshot: Awaited<ReturnType<import('./portfolio.ts').Api['getPortfolioSnapshot']>>) {
+	// A partial subtotal must not replace the last complete balance in admin.
+	if (snapshot.failures.length || !snapshot.exchanges.length) {
+		console.warn('Skipped incomplete portfolio report:', snapshot.failures.join(', ') || 'no accounts');
+		return;
+	}
 	return post('/portfolio/report', {
 		total_twd: snapshot.totalTwd,
 		total_usdt: snapshot.total,
@@ -119,7 +124,7 @@ function reportPortfolio(snapshot: Awaited<ReturnType<import('./portfolio.ts').A
 			type: account.type,
 			total: account.type === 'futures' ? account.usdtTotal : account.total,
 		})),
-		failures: snapshot.failures ?? [],
+		failures: snapshot.failures,
 		occurred_at: snapshot.generatedAt,
 	});
 }
