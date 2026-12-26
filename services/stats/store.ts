@@ -4,7 +4,7 @@ const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { DatabaseSync }: typeof import('node:sqlite') = require('node:sqlite');
 const { DATA_DIR }: import('../env.ts').Api = require('../env.ts');
-const { VOICE }: import('./collector.ts').Api = require('./collector.ts');
+const { VOICE, PRIVATE_USER }: import('./collector.ts').Api = require('./collector.ts');
 const { createCalendar, hourOf }: import('./time.ts').Api = require('./time.ts');
 import type { Batch } from './collector.ts';
 
@@ -12,8 +12,6 @@ import type { Batch } from './collector.ts';
 // the web page (web.ts). Counts only: no text, no message ids. What a server ignores (channels, muted or
 // AFK voice time) is left out when reading, so changing it applies to the past too.
 
-// Whoever turned on /stats privacy: their numbers stay in the server's totals under this id.
-const PRIVATE_USER = '0';
 const MAX_COUNTERS = 10;
 const MAX_ROLES = 10;
 const MAX_API_KEYS = 5;
@@ -356,9 +354,10 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 	const place = (amount: number, ...of: Counts) => (amount ? ranking('user_id', of, { least: amount + 1 }).length + 1 : null);
 
 	function period(days: number) {
-		const { dates, start } = calendar.lastDays(days, now());
+		const at = now();
+		const { dates, start } = calendar.lastDays(days, at);
 		// Hours are the smallest unit: the current one is included as far as it got.
-		return { dates, start, end: hourOf(now()) + 1 };
+		return { dates, start, end: hourOf(at) + 1 };
 	}
 
 	function memberNumbers(guildId: string, start: number, end: number) {
@@ -380,7 +379,8 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 	function overview(guildId: string, days: number, scope: Scope = {}) {
 		const guild = configOf(guildId);
 		const { dates, start, end } = period(days);
-		const back = days * DAY_HOURS;
+		const prior = calendar.previous(days, end - 1);
+		const peers = { channelId: scope.channelId };
 		const daily = new Map(dates.map((date) => [date, { date, messages: 0, voiceSeconds: 0 }]));
 		for (const { hour, total: amount } of byHour('message', guild, start, end, scope)) daily.get(calendar.local(hour).date)!.messages += amount;
 		for (const { hour, total: amount } of byHour('voice', guild, start, end, scope)) daily.get(calendar.local(hour).date)!.voiceSeconds += amount;
@@ -397,13 +397,13 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 			voiceSeconds,
 			activeUsers: new Set([...talkers, ...speakers].map(({ id }) => id)).size,
 			previous: {
-				messages: total('message', guild, start - back, end - back, scope),
-				voiceSeconds: total('voice', guild, start - back, end - back, scope),
+				messages: total('message', guild, prior.start, prior.end, scope),
+				voiceSeconds: total('voice', guild, prior.start, prior.end, scope),
 			},
 			daily: [...daily.values()],
-			// Among everyone, so only asked for one person.
+			// Compare with the other people in the same channel, if one was requested.
 			ranks: scope.userId
-				? { messages: place(messages, 'message', guild, start, end), voice: place(voiceSeconds, 'voice', guild, start, end) }
+				? { messages: place(messages, 'message', guild, start, end, peers), voice: place(voiceSeconds, 'voice', guild, start, end, peers) }
 				: null,
 			members: memberNumbers(guildId, start, end),
 		};

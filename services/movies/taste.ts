@@ -21,9 +21,7 @@ const FAVOURITE_MIN_FILMS = 2;
 const FAVOURITE_MIN_ABOVE_MEAN = 0.3;
 const MAX_FAVOURITES = 4;
 
-// The stored profile with its lookups rebuilt: { mean, showMean, showRatingCount, ratingCount,
-// watchedCount, knownCount, historyItems, seenIds: Set, ratingByTmdb: Map, genres: Map, people: Map,
-// ratings: [{ rating, movie: { ids: { tmdb }, title } }] }. null before the first sync finished.
+// A new subscriber has no stored profile until the first admin sync.
 async function loadTaste(userId: string): Promise<Taste | null> {
 	const stored = await getTaste(userId);
 	if (!stored?.taste) return null;
@@ -41,7 +39,7 @@ async function loadTaste(userId: string): Promise<Taste | null> {
 		ratingByTmdb: new Map(data.ratings.map((entry: Json) => [entry.tmdb, entry.rating])),
 		genres: new Map(data.genres),
 		people: new Map(data.people),
-		ratings: data.ratings.map((entry: Json) => ({ rating: entry.rating, movie: { ids: { tmdb: entry.tmdb }, title: entry.title } })),
+		ratings: data.ratings,
 	};
 }
 
@@ -110,15 +108,13 @@ function favouritePeople(taste: Taste, details: Json): FavouritePerson[] {
 
 // A short overview of the user's taste for the AI; the per-movie context comes from similar.ts.
 function describeTaste(taste: Taste) {
-	// Titles were resolved (TMDB title first) when admin stored the profile.
-	const titleOf = (entry: Json) => entry.movie.title;
 	const sorted = [...taste.ratings].sort((a, b) => b.rating - a.rating);
 	const showLine = taste.showRatingCount ? `；剧集评分 ${taste.showRatingCount} 部，平均 ${taste.showMean.toFixed(1)} 分（各季评分的平均）` : '';
 	const lowest = sorted.slice(-6).reverse().filter((entry) => entry.rating < taste.mean);
 	return [
 		`电影评分 ${taste.ratingCount} 部，平均 ${taste.mean.toFixed(1)} 分（满分 10）；看过 ${taste.watchedCount} 部${showLine}。`,
-		`电影评分最高：${sorted.slice(0, 12).map((entry) => `${titleOf(entry)} ${entry.rating}`).join('、')}`,
-		`电影评分最低：${lowest.map((entry) => `${titleOf(entry)} ${entry.rating}`).join('、') || '无'}`,
+		`电影评分最高：${sorted.slice(0, 12).map((entry) => `${entry.title} ${entry.rating}`).join('、')}`,
+		`电影评分最低：${lowest.map((entry) => `${entry.title} ${entry.rating}`).join('、') || '无'}`,
 	].join('\n');
 }
 

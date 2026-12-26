@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
 // Everything set up: all commands are offered (test/setup.test.js has the opposite).
 for (const name of ['ADMIN_API_URL', 'ADMIN_API_TOKEN', 'BINANCE_API_KEY', 'BINANCE_SECRET', 'FEEDBACK_WEBHOOK_SECRET']) process.env[name] = 'test';
+process.env.STATS_MEMBERS_INTENT = 'false';
+process.env.STATS_PRESENCE_INTENT = 'false';
 process.env.FEEDBACK_WEBHOOK_URL = 'https://openbot.test/hook';
 const { GatewayIntentBits } = require('discord.js');
 const { createHost } = require('../host/createHost.ts');

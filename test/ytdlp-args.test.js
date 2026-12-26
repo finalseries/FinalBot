@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
-const { buildYtDlpArgs, buildAltFormatSelector } = require('../services/sites/video.ts');
+const { buildYtDlpArgs } = require('../services/sites/video.ts');
 
 const MAX = 9_800_000;
 const DIR = path.join('tmp', 'rung-1');
@@ -29,9 +29,7 @@ test('default strategy: the same arguments as before the retry ladder (nothing a
 test('alt strategy: a single smaller file, no video+audio merge, and the mweb client for YouTube', () => {
 	const args = buildYtDlpArgs({ url: YT, dir: DIR, maxBytes: MAX, strategy: 'alt' });
 	const selector = after(args, '-f');
-	assert.equal(selector, buildAltFormatSelector(MAX));
-	assert.equal(selector.includes('+'), false, 'no "+": nothing for ffmpeg to merge');
-	assert.match(selector, /^b\[ext=mp4\]\[filesize<9800000\]\//);
+	assert.equal(selector, 'b[ext=mp4][filesize<9800000]/b[ext=mp4][filesize_approx<9800000]/b[filesize<9800000]/b[filesize_approx<9800000]/b[ext=mp4]/b');
 	assert.equal(after(args, '-S'), 'res:480,br');
 	assert.equal(after(args, '--extractor-args'), 'youtube:player_client=mweb');
 	assert.deepEqual(args.slice(-2), ['--', YT]);

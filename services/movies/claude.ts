@@ -47,7 +47,6 @@ async function callTool({ tool, ...options }: Omit<ClaudeRequest, 'tools'> & { t
 	return input;
 }
 
-// A plain text answer.
 async function callText(options: ClaudeRequest) {
 	const payload = await callClaude(options);
 	const text = (payload.content ?? [])

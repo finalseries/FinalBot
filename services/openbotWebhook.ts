@@ -60,7 +60,17 @@ async function postSigned(
 	throw lastError;
 }
 
+function isHttpUrl(value: unknown) {
+	try {
+		return ['http:', 'https:'].includes(new URL(value as string).protocol);
+	}
+	catch {
+		return false;
+	}
+}
+
 const api = {
+	isHttpUrl,
 	signRequest,
 	postSigned,
 };

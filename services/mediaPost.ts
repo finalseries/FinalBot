@@ -49,8 +49,14 @@ function getInteractionUploadLimitBytes(interaction: MediaInteraction) {
 	return Math.floor(limit * 0.98);
 }
 
-// Leaves room under Discord's 2000-character message limit for the author and link lines.
+const MESSAGE_LIMIT = 2000;
 const MAX_TEXT_LENGTH = 1500;
+
+function truncate(value: string, limit: number) {
+	if (limit <= 0) return '';
+	if (value.length <= limit) return value;
+	return value.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, '') + '…';
+}
 
 // The original link message may get deleted, so the caption carries the link (and sharer if given).
 // The first line of everything the bot posts about a link, result or not: the link itself (in <> so Discord
@@ -67,17 +73,22 @@ function linkLine(url: string, sharerId?: string | null) {
 	return `-# ${sharerId ? `<@${sharerId}> 分享 · ` : ''}<${url}>`;
 }
 
+function withSource(link: string, detail: string) {
+	const body = truncate(detail, MESSAGE_LIMIT - link.length - 1);
+	return body ? `${link}\n${body}` : link;
+}
+
 function formatCaption(media: Pick<MediaResult, 'author' | 'text' | 'compressed' | 'note'>, url: string, sharerId?: string | null) {
-	const text = media.text.length > MAX_TEXT_LENGTH ? `${media.text.slice(0, MAX_TEXT_LENGTH)}…` : media.text;
-	return [
-		linkLine(url, sharerId),
-		media.author ? `**${media.author}**` : null,
-		text || null,
+	const link = linkLine(url, sharerId);
+	const footer = [
 		media.compressed ? '-# 原片超过上传上限，已压缩' : null,
 		media.note ? `-# ${media.note}` : null,
-	]
-		.filter(Boolean)
-		.join('\n');
+	].filter(Boolean).join('\n');
+	const available = MESSAGE_LIMIT - link.length - (footer ? footer.length + 1 : 0);
+	const author = media.author ? truncate(media.author, available - 5) : '';
+	const title = author ? `**${author}**` : '';
+	const text = truncate(media.text, Math.min(MAX_TEXT_LENGTH, available - (title ? title.length + 1 : 0) - 1));
+	return withSource(link, [title, text, footer].filter(Boolean).join('\n'));
 }
 
 // Who asked for a parse, for the admin's parse log.
@@ -129,10 +140,16 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 		return pendingEdit;
 	};
 
+	// A truncated source link would be unusable after auto-parse deletes the original.
+	const link = linkLine(url, sharerId);
+	if (link.length > MESSAGE_LIMIT) {
+		await setStatus('链接太长，无法完整显示，请改用短链接。');
+		return false;
+	}
 	if (isMediaQueueFull()) {
 		reportBusy(url, logContext);
 		await setStatus({
-			content: `${linkLine(url, sharerId)}\n⏳ 目前处理中的链接太多，请稍后再试`,
+			content: withSource(link, '⏳ 目前处理中的链接太多，请稍后再试'),
 			allowedMentions: NO_MENTIONS,
 			flags: SUPPRESS_EMBEDS,
 		});
@@ -151,10 +168,15 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 			...extra,
 		});
 
+	let interrupted = false;
+	let postingFailure = false;
 	const interrupt = () => {
+		if (postingFailure) return pendingEdit;
+		interrupted = true;
+		activePosts.delete(interrupt);
 		logResult('failed', { error_message: 'interrupted: the bot restarted' });
 		return setStatus({
-			content: `${linkLine(url, sharerId)}\n🔄 bot 重新启动，这条没处理完，请稍后再贴一次`,
+			content: withSource(link, '🔄 bot 重新启动，这条没处理完，请稍后再贴一次'),
 			allowedMentions: NO_MENTIONS,
 			flags: SUPPRESS_EMBEDS,
 		});
@@ -163,8 +185,10 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 	activeDownloads += 1;
 	let media: DownloadedMedia | undefined;
 	try {
-		media = await downloadMedia(url, maxBytes, (stage: MediaStage) => setStatus(STAGE_TEXT[stage]));
+		media = await downloadMedia(url, maxBytes, (stage: MediaStage) => interrupted ? undefined : setStatus(STAGE_TEXT[stage]));
+		if (interrupted) return false;
 		await setStatus('⬆️ 上传中…');
+		if (interrupted) return false;
 		media.log.info('uploading to Discord');
 		const sent = await update({
 			content: formatCaption(media, url, sharerId),
@@ -172,22 +196,23 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 			allowedMentions: NO_MENTIONS,
 			flags: SUPPRESS_EMBEDS,
 		});
+		if (interrupted) return false;
 		media.log.info('posted to Discord');
 		logResult('success', { file_count: media.files.length, compressed: Boolean(media.compressed) });
 		getFeature().recordResult({ message: sent, logContext, url, site, outcome: 'success', media });
 		return true;
 	}
 	catch (error) {
+		if (interrupted) return false;
+		postingFailure = true;
 		// Download failures are already logged by downloadMedia; only the upload is left.
 		if (media) media.log.warn(`upload to Discord failed: ${error.message}`);
 		// EmptyFileError is tagged so empty downloads can be counted and alerted on separately.
 		logResult('failed', {
 			error_message: error.code === 'EMPTY_FILE' ? `empty_file: ${error.detail ?? error.message}` : error.message,
 		});
-		await pendingEdit;
-		const link = linkLine(url, sharerId);
 		const linkOnly = site === 'YouTube' && ['VIDEO_TOO_BLURRY', 'VIDEO_TOO_LONG'].includes(error.code);
-		const failureText = linkOnly ? link : `${link}\n${error.userMessage ? `⚠️ ${error.userMessage}` : '❌ 解析失败了 😢'}`;
+		const failureText = linkOnly ? link : withSource(link, error.userMessage ? `⚠️ ${error.userMessage}` : '❌ 解析失败了 😢');
 		const feature = getFeature();
 		const components = linkOnly ? [] : feature.failureComponents();
 		const failed = await setStatus({
@@ -290,13 +315,9 @@ const api = {
 	autoParseMessage,
 	finishActivePosts,
 	INITIAL_STATUS,
-	isMediaQueueFull,
-	getGuildUploadLimitBytes,
 	postMedia,
 	postMediaForInteraction,
 	postMediaForMessage,
-	parseLogContext,
-	reportBusy,
 	// For tests.
 	formatCaption,
 };

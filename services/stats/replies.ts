@@ -6,7 +6,6 @@ const { getStore }: import('./store.ts').Api = require('./store.ts');
 const tracker: import('./tracker.ts').Api = require('./tracker.ts');
 import type { TopKind } from './store.ts';
 
-// What /stats answers.
 
 type Interaction = import('discord.js').ChatInputCommandInteraction;
 type GuildInteraction = import('discord.js').ChatInputCommandInteraction<'cached'>;
@@ -42,7 +41,6 @@ function formatChange(current: number, previous: number, { since, days }: { sinc
 	return `\n${percent > 0 ? '▲' : '▼'} ${formatCount(Math.abs(percent))}%（比前 ${days} 天）`;
 }
 
-// Why there is nothing to show here, or null.
 function unavailable(guildId: string) {
 	if (!getStore().guildConfig(guildId)) return '这个服务器还没有开启统计。有「管理服务器」权限的人可以用 `/stats-admin on` 开启。';
 	return null;
@@ -68,6 +66,14 @@ function rowLabel(guild: Guild, kind: TopKind, row: Json) {
 const listRows = (guild: Guild, kind: TopKind, rows: Json[]) =>
 	rows.map((row, index) => `${index + 1}. ${rowLabel(guild, kind, row)} · ${formatValue(kind, row.value)}`).join('\n');
 
+function activityFields(data: Json) {
+	return [
+		{ name: '讯息', value: `${formatCount(data.messages)} 则${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
+		{ name: '语音', value: `${formatDuration(data.voiceSeconds)}${formatChange(data.voiceSeconds, data.previous.voiceSeconds, data)}`, inline: true },
+		{ name: '活跃的人', value: `${formatCount(data.activeUsers)} 人`, inline: true },
+	];
+}
+
 function overviewEmbed(title: string, data: Json) {
 	return new EmbedBuilder()
 		.setColor(COLOR)
@@ -91,11 +97,7 @@ async function replyServer(interaction: GuildInteraction, days: number) {
 	const { guild } = interaction;
 	const data = getStore().overview(guild.id, days);
 	const { members } = data;
-	const embed = overviewEmbed(`${guild.name} 的统计`, data).setThumbnail(guild.iconURL({ size: 128 })).addFields(
-		{ name: '讯息', value: `${formatCount(data.messages)} 则${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
-		{ name: '语音', value: `${formatDuration(data.voiceSeconds)}${formatChange(data.voiceSeconds, data.previous.voiceSeconds, data)}`, inline: true },
-		{ name: '活跃的人', value: `${formatCount(data.activeUsers)} 人`, inline: true },
-	);
+	const embed = overviewEmbed(`${guild.name} 的统计`, data).setThumbnail(guild.iconURL({ size: 128 })).addFields(...activityFields(data));
 	if (members.count !== null) {
 		const change = members.change ? `（${members.change > 0 ? '+' : '−'}${formatCount(Math.abs(members.change))}）` : '';
 		embed.addFields({ name: '成员', value: `${formatCount(members.count)} 人${change}`, inline: true });
@@ -146,11 +148,7 @@ async function replyChannel(interaction: GuildInteraction, days: number) {
 	const data = getStore().overview(guild.id, days, scope);
 	const talkers = getStore().top(guild.id, 'message_users', days, 5, scope);
 	const speakers = getStore().top(guild.id, 'voice_users', days, 5, scope);
-	const embed = overviewEmbed(`#${channel.name} 的统计`, data).addFields(
-		{ name: '讯息', value: `${formatCount(data.messages)} 则${formatChange(data.messages, data.previous.messages, data)}`, inline: true },
-		{ name: '语音', value: `${formatDuration(data.voiceSeconds)}${formatChange(data.voiceSeconds, data.previous.voiceSeconds, data)}`, inline: true },
-		{ name: '活跃的人', value: `${formatCount(data.activeUsers)} 人`, inline: true },
-	);
+	const embed = overviewEmbed(`#${channel.name} 的统计`, data).addFields(...activityFields(data));
 	if (talkers.length) embed.addFields({ name: TOP_KINDS.message_users, value: listRows(guild, 'message_users', talkers), inline: true });
 	if (speakers.length) embed.addFields({ name: TOP_KINDS.voice_users, value: listRows(guild, 'voice_users', speakers), inline: true });
 	return interaction.editReply({ embeds: [embed], files: [chartFile(data)], allowedMentions: NO_PINGS });
@@ -174,9 +172,9 @@ async function replyTop(interaction: GuildInteraction, days: number) {
 
 async function replyPrivacy(interaction: Interaction) {
 	const enabled = interaction.options.getBoolean('enabled', true);
-	getStore().setPrivate(interaction.user.id, enabled);
+	tracker.setPrivate(interaction.user.id, enabled);
 	await interaction.editReply(enabled
-		? '已开启隐私模式，在所有服务器生效：过去和以后的讯息数、语音时间只算进服务器总数，不再和你有关，也不会出现在排行里。活跃身分组会因此收回。已经合并的资料无法还原。'
+		? '已开启隐私模式，在所有服务器生效：过去和以后的讯息数、语音时间只算进服务器总数，不再和你有关，也不会出现在排行里。非永久的活跃身分组会因此收回。已经合并的资料无法还原。'
 		: '已关闭隐私模式，从现在起重新记录你的个人统计。');
 }
 
@@ -200,6 +198,6 @@ async function executeStats(interaction: Interaction) {
 	return replies[command](interaction, days);
 }
 
-const api = { executeStats, unavailable, formatChange, formatDuration, TOP_KINDS };
+const api = { executeStats, unavailable, formatChange, TOP_KINDS };
 module.exports = api;
 export type Api = typeof api;

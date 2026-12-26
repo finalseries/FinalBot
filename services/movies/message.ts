@@ -149,7 +149,6 @@ interface DigestGroup {
 function buildDigestMessages(cards: MovieCard[], date: string | null, name: string | null) {
 	const header = (index: number, total: number) =>
 		`## 🍿 院线片单更新了\n-# ${shortDate(date)} · 有 ${cards.length} 部可能合你胃口${total > 1 ? ` · ${index}/${total}` : ''}`;
-	// The recipient's name closes the message; without one there is no footer.
 	const footer = name ? `-# ${name} 的专属推荐` : '';
 	// Header (and footer) text displays and the container itself; each card adds its own separator.
 	const fixedCount = footer ? 3 : 2;

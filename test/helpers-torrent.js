@@ -16,11 +16,11 @@ function bencode(value) {
 	]);
 }
 
-function makeTorrent(info, extra = {}) {
+function makeTorrent(info) {
 	return {
-		buffer: bencode({ announce: 'udp://tracker.example.test:1337/announce', ...extra, info }),
+		buffer: bencode({ announce: 'udp://tracker.example.test:1337/announce', info }),
 		infohash: crypto.createHash('sha1').update(bencode(info)).digest('hex'),
 	};
 }
 
-module.exports = { bencode, makeTorrent };
+module.exports = { makeTorrent };

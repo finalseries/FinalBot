@@ -9,7 +9,6 @@ const { isHub }: import('./voiceHubs.ts').Api = require('./voiceHubs.ts');
 // a second, so the stay starts in the room they're moved to. Off unless the admin API is set up.
 
 // `${guildId}:${userId}` -> the open stay
-// Somebody in a voice channel right now.
 interface Stay {
 	guildId: string;
 	channelId: string;

@@ -175,6 +175,7 @@ function parseArgs(argv: string[]) {
 	if (options.ref !== 'current' && !HEX_REF.test(options.ref)) {
 		throw new ScriptError('USAGE', '--ref must be "current" or a commit SHA (7-40 hex characters)', EXIT.USAGE);
 	}
+	options.ref = options.ref.toLowerCase();
 	if (!['auto', 'git', 'github'].includes(options.source)) {
 		throw new ScriptError('USAGE', '--source must be auto, git or github', EXIT.USAGE);
 	}
@@ -210,8 +211,9 @@ function extractContentId(url: string): ContentId {
 		/threads\.(?:com|net)\/@[\w.]+\/post\/([\w-]+)/i,
 		/xiaohongshu\.com\/(?:explore|discovery\/item)\/([\da-f]+)/i,
 	];
+	const [link] = url.split('#', 1);
 	for (const pattern of patterns) {
-		const match = pattern.exec(url);
+		const match = pattern.exec(link);
 		if (match) return { id: match[1], source: 'link' };
 	}
 	return { id: null, source: 'unresolved' };
@@ -693,7 +695,7 @@ async function prepareTree({ options, repoRoot, staging, tree, fetchImpl }: { op
 		throw new ScriptError('NO_GIT', 'no .git directory next to this script; use --source github');
 	}
 	if (!extracted) extracted = await extractFromGithub({ ref: options.ref, staging, tree, fetchImpl });
-	// media.ts: versions from before the move to TypeScript.
+	// media.js: versions from before the move to TypeScript.
 	if (!['media.ts', 'media.js'].some((file) => fs.existsSync(path.join(tree, 'services', file)))) {
 		throw new ScriptError('BAD_TREE', `commit ${extracted.sha.slice(0, 12)} has no services/media.ts or media.js`);
 	}

@@ -294,7 +294,7 @@ npm run check          # ESLint、类型检查、测试
 
 - `npm run dev` 另外启动 LINE bot、tunnel 和 XHS-Downloader（要开着 Docker）。
 - 统计网页：第一次先 `npm --prefix web ci`，再 `npm run dev:web`。只想看画面用 `npm run web:sample`（假资料，不需要 token，`http://localhost:8790`）；改完跑 `npm run web:smoke`，它会用本机的 Chrome 打开每一页检查。
-- slash 命令的定义有变时，bot 启动会自动注册；`npm run deploy` 可以手动注册。
+- slash 命令的定义有变时，bot 启动会自动注册；`npm run deploy` 可以手动注册。本地定义未变时，启动会读取 Discord 的全局和已配置服务器的指令版本，以便识别其他机器上的手动注册。版本核对失败时保留现状，等下次启动重试。
 - 同一个 token 不要同时跑两个 bot。
 - 程序怎么分布见[功能地图](docs/feature-map.md)，改完怎么验证见[验证说明](docs/verification.md)，作者自己的部署见 [docs/deployment.md](docs/deployment.md)。
 

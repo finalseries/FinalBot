@@ -42,6 +42,7 @@ async function answer(interaction: Interaction, content: string, log: Pick<Conso
 // The one listener for InteractionCreate: plugin routes, then the feature routes, then commands.
 function createInteractionHandler({
 	commands,
+	guildId,
 	dispatch,
 	routes = [],
 	onCommand,
@@ -49,6 +50,7 @@ function createInteractionHandler({
 	take = createRateLimiter(),
 	log = console,
 }: {
+	guildId?: string;
 	commands: ReadonlyMap<string, BotCommand>;
 	dispatch: (interaction: Interaction) => Promise<boolean>;
 	// match + handle for buttons and menus; name goes into the log when one fails.
@@ -58,10 +60,15 @@ function createInteractionHandler({
 	take?: (userId: string) => number;
 	log?: Pick<Console, 'warn' | 'error'>;
 }) {
+	function resolveCommand(interaction: { commandName: string; guildId: string | null }) {
+		const command = commands.get(interaction.commandName);
+		return command?.global === true || (guildId && interaction.guildId === guildId) ? command : undefined;
+	}
+
 	return async function handleInteraction(interaction: Interaction) {
 		if (interaction.isAutocomplete()) {
 			try {
-				await commands.get(interaction.commandName)?.autocomplete?.(interaction);
+				await resolveCommand(interaction)?.autocomplete?.(interaction);
 			}
 			catch (error) {
 				log.warn(`Autocomplete for /${interaction.commandName} failed:`, error.message);
@@ -86,7 +93,7 @@ function createInteractionHandler({
 
 			name = `/${interaction.commandName}`;
 			onCommand?.(interaction);
-			const command = commands.get(interaction.commandName);
+			const command = resolveCommand(interaction);
 			if (!command) {
 				log.error(`No command matching ${interaction.commandName} was found.`);
 				await answer(interaction, UNKNOWN_TEXT, log);

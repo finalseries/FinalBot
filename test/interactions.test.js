@@ -7,6 +7,7 @@ function fakeInteraction(overrides = {}) {
 	return {
 		sent,
 		commandName: 'demo',
+		guildId: 'home',
 		user: { id: '1' },
 		replied: false,
 		deferred: false,
@@ -25,7 +26,7 @@ function setup(options = {}) {
 	const record = (...args) => logged.push(args.join(' '));
 	const ran = [];
 	const commands = new Map([['demo', { execute: async (interaction) => ran.push(interaction) }]]);
-	const handle = createInteractionHandler({ commands, dispatch: async () => false, log: { warn: record, error: record }, ...options });
+	const handle = createInteractionHandler({ commands, guildId: 'home', dispatch: async () => false, log: { warn: record, error: record }, ...options });
 	return { handle, commands, ran, logged };
 }
 
@@ -114,4 +115,20 @@ test('the rate limit is per person and slides', async () => {
 	await handle(interaction);
 	assert.equal(ran.length, 0);
 	assert.match(interaction.sent[0][1], /3 秒/);
+});
+
+test('stale guild commands are refused outside the configured guild, including autocomplete', async () => {
+	for (const guildId of ['home', undefined]) {
+		const { handle, commands, ran } = setup({ guildId });
+		const command = commands.get('demo');
+		command.autocomplete = () => ran.push('autocomplete');
+		await handle(fakeInteraction({ guildId: 'old' }));
+		await handle(fakeInteraction({ guildId: 'old', isAutocomplete: () => true }));
+		await handle(fakeInteraction({ guildId: null }));
+		assert.deepEqual(ran, []);
+		command.global = true;
+		const dm = fakeInteraction({ guildId: null });
+		await handle(dm);
+		assert.deepEqual(ran, [dm]);
+	}
 });

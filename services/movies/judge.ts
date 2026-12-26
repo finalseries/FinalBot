@@ -75,7 +75,6 @@ function formatSentencesLine(sentences: string[] | undefined) {
 	return sentences?.length ? `维基百科提到版本的句子：${sentences.map((sentence: string) => `「${sentence}」`).join(' ')}` : null;
 }
 
-// candidate: { details, kind, releaseDate, rereleaseYear, similar: [...], favourites: [...], formatSentences: [...] }
 function describeCandidate({ details, kind, releaseDate, rereleaseYear, similar, favourites, formatSentences }: Candidate) {
 	const overview = (details.overview ?? '').slice(0, MAX_OVERVIEW_LENGTH);
 	const keywords = (details.keywords?.keywords ?? []).slice(0, 8).map((keyword: Json) => keyword.name);
@@ -130,7 +129,6 @@ function cleanFormats(formats: string[]) {
 	return [...new Set((formats ?? []).filter((format: Json) => FORMATS.includes(format)))];
 }
 
-// Resolves to Map(tmdbId -> { recommend, predictedRating, reason, featuredPersonIds, formats, filmedInImax }).
 async function judgeCandidates(taste: Taste, candidates: Candidate[], feedback: Feedback): Promise<Map<number, Verdict>> {
 	const input = await callTool({
 		model: MODEL,

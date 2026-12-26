@@ -53,20 +53,7 @@ async function recommend(interaction: import('discord.js').ChatInputCommandInter
 		decade: interaction.options.getInteger('decade') ?? undefined,
 		maxRuntime: interaction.options.getInteger('max_runtime') ?? undefined,
 	};
-	try {
-		const { payload, pickId } = await picks.recommend(interaction.user.id, filters, (text: string) => interaction.editReply(text));
-		const message = await interaction.editReply(payload);
-		picks.rememberMessage(pickId, message);
-	}
-	catch (error) {
-		const text = picks.explain(error);
-		if (!text) {
-			console.warn('[movie] Recommend failed:', error.message);
-			await interaction.editReply('推荐失败了，请稍后再试。');
-			return;
-		}
-		await interaction.editReply(text);
-	}
+	await picks.replyWithPick(interaction, filters);
 }
 
 async function status(interaction: import('discord.js').ChatInputCommandInteraction) {
@@ -90,21 +77,30 @@ async function status(interaction: import('discord.js').ChatInputCommandInteract
 }
 
 async function check(interaction: import('discord.js').ChatInputCommandInteraction) {
-	if (!(await store.getSubscriber(interaction.user.id))) {
+	const userId = interaction.user.id;
+	const subscriber = await store.getSubscriber(userId);
+	if (!subscriber) {
 		await interaction.editReply(NOT_SUBSCRIBED);
 		return;
 	}
-	const waitMs = (lastCheckAt.get(interaction.user.id) ?? 0) + CHECK_COOLDOWN_MS - Date.now();
+	const now = Date.now();
+	const waitMs = (lastCheckAt.get(userId) ?? 0) + CHECK_COOLDOWN_MS - now;
 	if (waitMs > 0) {
 		await interaction.editReply(`刚检查过，${Math.ceil(waitMs / 60000)} 分钟后再试。`);
 		return;
 	}
-	lastCheckAt.set(interaction.user.id, Date.now());
-
-	await interaction.editReply('🔍 正在检查新片并判断，可能要一两分钟…');
+	lastCheckAt.set(userId, now);
 	try {
-		const result = await runNow(interaction.client, interaction.user.id);
+		await interaction.editReply('🔍 正在检查新片并判断，可能要一两分钟…');
+	}
+	catch (error) {
+		if (lastCheckAt.get(userId) === now) lastCheckAt.delete(userId);
+		throw error;
+	}
+	try {
+		const result = await runNow(interaction.client, userId, subscriber);
 		if (!result) {
+			if (lastCheckAt.get(userId) === now) lastCheckAt.delete(userId);
 			await interaction.editReply('上一次检查还在进行中，请稍后再看。');
 			return;
 		}
@@ -177,10 +173,6 @@ module.exports = {
 		.setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel),
 
 	async execute(interaction: import('discord.js').ChatInputCommandInteraction) {
-		if (!moviesEnabled) {
-			await interaction.reply({ content: '电影推荐还没有设定好（缺少 TMDB 或 Trakt 的 API key）。', flags: MessageFlags.Ephemeral });
-			return;
-		}
 		const subcommand = interaction.options.getSubcommand();
 		if (subcommand === 'profile') {
 			await profile(interaction);
@@ -196,9 +188,12 @@ module.exports = {
 		if (subcommand === 'subscribe') {await subscribe(interaction);}
 		else if (subcommand === 'status') {await status(interaction);}
 		else if (subcommand === 'check') {await check(interaction);}
-		else {
+		else if (subcommand === 'unsubscribe') {
 			await store.unsubscribe(interaction.user.id);
 			await interaction.editReply('已停止每日推荐。网站上的观影档案和统计还在，想再收推荐随时 `/movie subscribe`。');
+		}
+		else {
+			await interaction.editReply('这个指令已经更新，请重新选择。');
 		}
 	},
 };

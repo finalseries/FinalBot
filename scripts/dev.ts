@@ -54,7 +54,6 @@ function start(name: string, command: string, args: string[], { env, onLine }: {
 		if (!shuttingDown) shutdown(1);
 	});
 	children.push(child);
-	return child;
 }
 
 const startedContainers = new Set<string>();
@@ -146,6 +145,7 @@ function startXhsDownloader() {
 }
 
 async function main() {
+	if (lineOnly && !lineEnabled) throw new Error('--line-only requires LINE_CHANNEL_SECRET and LINE_CHANNEL_ACCESS_TOKEN.');
 	if (!process.env.XHS_API_URL) {
 		startXhsDownloader();
 	}

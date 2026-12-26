@@ -12,7 +12,7 @@ interface Query<T> {
 }
 
 // A titled card around one query: loading, failed, nothing there, or the content.
-export function Panel<T>({ title, description, action, query, isEmpty, height, className, children }: {
+export function Panel<T>({ title, description, action, query, isEmpty, height, children }: {
 	title: string;
 	description?: string;
 	action?: ReactNode;
@@ -20,7 +20,6 @@ export function Panel<T>({ title, description, action, query, isEmpty, height, c
 	isEmpty: (data: T) => boolean;
 	// Kept while loading, so the page doesn't jump.
 	height: string;
-	className?: string;
 	children: (data: T) => ReactNode;
 }) {
 	const { data, isError, isPlaceholderData, refetch } = query;
@@ -28,7 +27,7 @@ export function Panel<T>({ title, description, action, query, isEmpty, height, c
 	if (data !== undefined) content = isEmpty(data) ? <Nothing /> : children(data);
 	else if (isError) content = <Failed onRetry={refetch} />;
 	return (
-		<Card className={className}>
+		<Card>
 			<CardHeader>
 				<CardTitle className="font-semibold"><h2>{title}</h2></CardTitle>
 				{description && <CardDescription>{description}</CardDescription>}

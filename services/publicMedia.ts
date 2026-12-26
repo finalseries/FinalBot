@@ -15,38 +15,45 @@ const FFMPEG_PATH = process.env.FFMPEG_PATH || 'ffmpeg';
 const MEDIA_TTL_MS = 24 * 60 * 60 * 1000;
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
-async function createVideoPreview(videoPath: string, previewPath: string) {
+const MAX_IMAGE_BYTES = 10_000_000;
+const MAX_PREVIEW_BYTES = 1_000_000;
+
+async function createPreview(input: string, previewPath: string) {
 	await execFileAsync(
 		FFMPEG_PATH,
-		['-y', '-ss', '0', '-i', videoPath, '-frames:v', '1', '-vf', 'scale=\'min(640,iw)\':-2', '-q:v', '4', previewPath],
+		['-y', '-i', input, '-frames:v', '1', '-vf', 'scale=640:640:force_original_aspect_ratio=decrease:out_range=full', '-color_range', 'pc', '-q:v', '4', previewPath],
 		{ timeout: 30 * 1000 },
 	);
 }
 
 interface PublishedFile {
-	name: string;
+	type: 'video' | 'image';
 	urlPath: string;
-	// Videos only.
-	previewUrlPath?: string;
+	previewUrlPath: string;
 }
 
-// Copies downloaded files into a fresh public directory and returns their URL paths.
-// Videos also get a JPEG preview frame, which LINE requires.
-async function publishFiles(files: MediaFile[]) {
+// LINE downloads media by URL. Avoid publishing files the reply cannot include.
+async function publishFiles(files: MediaFile[], limit: number) {
 	const token = crypto.randomBytes(16).toString('base64url');
 	const dir = path.join(PUBLIC_MEDIA_DIR, token);
-	await fs.mkdir(dir, { recursive: true });
-
 	const published: PublishedFile[] = [];
 	for (const file of files) {
-		await fs.copyFile(file.path, path.join(dir, file.name));
-		const entry: PublishedFile = { name: file.name, urlPath: `${token}/${file.name}` };
-		if (file.name.endsWith('.mp4')) {
-			const previewName = `${path.parse(file.name).name}-preview.jpg`;
-			await createVideoPreview(path.join(dir, file.name), path.join(dir, previewName));
-			entry.previewUrlPath = `${token}/${previewName}`;
+		if (published.length >= limit) break;
+		const video = /\.mp4$/i.test(file.name);
+		if (!video && !/\.(?:jpe?g|png)$/i.test(file.name)) continue;
+		const { size } = await fs.stat(file.path);
+		if (!size || (!video && size > MAX_IMAGE_BYTES)) continue;
+		if (!published.length) await fs.mkdir(dir, { recursive: true });
+		let preview = file.name;
+		if (video || size > MAX_PREVIEW_BYTES) {
+			preview = `preview-${published.length}.jpg`;
+			const target = path.join(dir, preview);
+			await createPreview(file.path, target);
+			const thumb = await fs.stat(target);
+			if (!thumb.size || thumb.size > MAX_PREVIEW_BYTES) throw new Error('Invalid LINE preview size');
 		}
-		published.push(entry);
+		await fs.copyFile(file.path, path.join(dir, file.name));
+		published.push({ type: video ? 'video' : 'image', urlPath: `${token}/${file.name}`, previewUrlPath: `${token}/${preview}` });
 	}
 	return published;
 }

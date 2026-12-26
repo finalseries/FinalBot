@@ -1,9 +1,8 @@
 import type { Json, MediaFile, MediaResult, OnStage } from '../types.ts';
 const fs: typeof import('node:fs/promises') = require('node:fs/promises');
 const path: typeof import('node:path') = require('node:path');
-const { fitVideoToLimit }: import('./video.ts').Api = require('./video.ts');
-const { downloadToFile, imageExtension }: import('./download.ts').Api = require('./download.ts');
-const { mediaLog, formatMb }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
+const { downloadToFile, imageExtension, attachFiles }: import('./download.ts').Api = require('./download.ts');
+const { mediaLog }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
 
 // Threads has no yt-dlp extractor and its pages are a login shell, but the web app's own
 // endpoints answer logged-out requests (the approach vxThreads uses):
@@ -266,36 +265,9 @@ async function fetchThreadsPost(url: string, dir: string, maxBytes: number, onSt
 	onStage?.('downloading');
 	const items = (source.carousel_media?.length ? source.carousel_media : [source]).slice(0, MAX_FILES);
 
-	// A single video may be compressed to fit; with several items, keep whatever fits as-is.
-	if (items.length === 1) {
-		const file = await downloadItem(items[0], dir, 1);
-		if (file?.isVideo) {
-			const { filePath, compressed } = await fitVideoToLimit(file.path, dir, maxBytes, onStage);
-			result.files.push({ path: filePath, name: 'video.mp4' });
-			result.compressed = compressed;
-		}
-		else if (file) {
-			result.files.push(file);
-		}
-		return result;
-	}
-
-	let totalBytes = 0;
-	for (const [index, item] of items.entries()) {
-		const file = await downloadItem(item, dir, index + 1);
-		if (!file) continue;
-		const { size } = await fs.stat(file.path);
-		if (totalBytes + size > maxBytes) {
-			mediaLog.info(`skipping item ${index + 1} (${formatMb(size)}): over the upload limit`);
-			continue;
-		}
-		totalBytes += size;
-		result.files.push(file);
-	}
-	if (result.files.length < items.length) {
-		result.note = `共 ${items.length} 个媒体，受上传上限只附上 ${result.files.length} 个`;
-	}
-	return result;
+	return attachFiles(result, items.length, dir, maxBytes, onStage,
+		(index) => downloadItem(items[index - 1], dir, index),
+	);
 }
 
 const api = {

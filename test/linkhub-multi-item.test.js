@@ -141,3 +141,14 @@ test('the download log records status, announced length and bytes written', asyn
 		`log lines: ${lines.join(' | ')}`,
 	);
 });
+
+test('the budget includes a lone image and skips oversized items without consuming space', async () => {
+	routes[IMG_1] = body(4001, 'image/jpeg');
+	routes[IMG_2] = body(4000, 'image/jpeg');
+	parseReturns([image(IMG_1)]);
+	await assert.rejects(fetchViaLinkHub('https://x.com/a/status/9', dir, 4000), /upload limit/);
+	parseReturns([image(IMG_1), image(IMG_2)]);
+	const result = await fetchViaLinkHub('https://x.com/a/status/9', dir, 4000);
+	assert.deepEqual(result.files.map((file) => file.name), ['image-2.jpg']);
+	assert.match(result.note, /只附上 1 个/);
+});

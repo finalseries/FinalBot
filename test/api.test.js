@@ -75,7 +75,7 @@ test('only a key opens the API', async (t) => {
 	assert.equal(asked.length, 0);
 	const { status, body, headers } = await get('/', 'n'.repeat(40));
 	assert.equal(status, 200);
-	assert.deepEqual(body, { version: 1, timeZone: 'Asia/Taipei', timezoneName: body.timezoneName, maxDays: 365, guilds: 3 });
+	assert.deepEqual(body, { version: 1, timeZone: 'Asia/Taipei', timezoneName: '台北标准时间', maxDays: 365, guilds: 3 });
 	assert.equal(headers.get('cache-control'), 'no-store');
 	assert.equal(headers.get('access-control-allow-origin'), null);
 	// Without a bot token there is no API at all.
@@ -153,6 +153,16 @@ test('short keys are ignored, with a warning that does not show them', (t) => {
 	assert.deepEqual(readKeys(` ${KEY}, short-one,`), [KEY]);
 	assert.doesNotMatch(warn.mock.calls[0].arguments.join(' '), /short-one/);
 	assert.deepEqual(readKeys(''), []);
+});
+
+test('the list reads the guild scope once and validates viewer even with no guilds', async (t) => {
+	const { get, store } = await start(t);
+	const enabled = t.mock.method(store, 'enabledGuilds');
+	assert.equal((await get('/guilds')).status, 200);
+	assert.equal(enabled.mock.callCount(), 1);
+	for (const id of [GUILD, OTHER, GONE]) store.turnOff(id);
+	assert.deepEqual((await get('/guilds')).body, []);
+	assert.equal((await get('/guilds?viewer=bad')).status, 400);
 });
 
 test('servers: all of them, or the ones a viewer manages', async (t) => {

@@ -1,9 +1,8 @@
-require('./services/env.ts');
+const { DATA_DIR, applicationId }: import('./services/env.ts').Api = require('./services/env.ts');
 // The web page of the server statistics (docs/stats-dashboard.md). Runs as its own process next to the
 // Discord and LINE bots; it never opens the bot's connection to Discord, and only reads the files the Discord
 // bot writes (same DATA_DIR). It also answers other programs (docs/api.md).
 const path: typeof import('node:path') = require('node:path');
-const { DATA_DIR, applicationId }: import('./services/env.ts').Api = require('./services/env.ts');
 const { installProcessHandlers, onShutdown }: import('./services/lifecycle.ts').Api = require('./services/lifecycle.ts');
 const { getStore }: import('./services/stats/store.ts').Api = require('./services/stats/store.ts');
 const { createWebApp }: import('./services/web/app.ts').Api = require('./services/web/app.ts');
@@ -49,5 +48,4 @@ const app = createWebApp({
 const server = app.listen(port, () => console.log(`[web] Listening on port ${port}.`));
 onShutdown('disconnect', () => new Promise((resolve) => {
 	server.close(resolve);
-	server.closeIdleConnections();
 }));

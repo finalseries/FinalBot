@@ -5,7 +5,7 @@ const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { Collection, Events, PermissionFlagsBits, PermissionsBitField } = require('discord.js');
+const { Collection, Events, MessageFlags, PermissionFlagsBits, PermissionsBitField } = require('discord.js');
 
 const G = '100000000000000001';
 const TEXT = '200000000000000001';
@@ -14,6 +14,8 @@ const VOICE_ROOM = '200000000000000003';
 const AFK = '200000000000000004';
 const ROLE = '400000000000000001';
 
+process.env.TIMEZONE = 'Asia/Taipei';
+process.env.WEB_PUBLIC_URL = '';
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'finalbot-stats-'));
 const tracker = require('../services/stats/tracker.ts');
 const replies = require('../services/stats/replies.ts');
@@ -33,7 +35,9 @@ const add = (rows) => getStore().add({ messages: [], voice: [], activities: [], 
 const now = () => Math.floor(Date.now() / 3600000);
 const said = (count, { user = ANN, channel = TEXT, ago = 0 } = {}) => ({ guildId: G, hour: now() - ago, channelId: channel, userId: user, count });
 
-beforeEach(() => {
+beforeEach((t) => {
+	t.mock.method(global, 'setInterval', () => ({ unref: () => undefined }));
+	tracker.forget(G);
 	getStore().deleteGuild(G);
 	getStore().turnOn(G);
 	getStore().setPrivate(HIDDEN_USER, false);
@@ -56,7 +60,6 @@ function fakeGuild(extra = {}) {
 	const channel = (id, name, open) => guild.channels.cache.set(id, {
 		id, name, guildId: G, guild, isThread: () => false,
 		permissionsFor: (who) => (open || who !== guild.roles.everyone ? all : none),
-		async setName(value) { this.name = value; },
 	});
 	channel(TEXT, 'general', true);
 	channel(HIDDEN, 'staff', false);
@@ -112,6 +115,11 @@ test('messages are counted without bots, system messages or content', async () =
 	client.emit(Events.MessageCreate, message({ guildId: '999' }));
 	client.emit(Events.MessageCreate, message({ author: { id: HIDDEN_USER, bot: false, displayName: 'Hidden', displayAvatarURL: () => null } }));
 	await new Promise((resolve) => setImmediate(resolve));
+	const privacy = fakeInteraction(guild, { sub: 'privacy', options: { enabled: false } });
+	privacy.user = { id: HIDDEN_USER };
+	await replies.executeStats(privacy);
+	assert.equal(getStore().isPrivate(HIDDEN_USER), false);
+	await new Promise((resolve) => setImmediate(resolve));
 	await tick();
 
 	assert.equal(getStore().overview(G, 7).messages, 3);
@@ -144,6 +152,30 @@ test('a disk that refuses once loses nothing', async (t) => {
 	assert.equal(getStore().overview(G, 7).messages, 1);
 });
 
+test('one unavailable guild does not prevent the scheduled write or a later check', async (t) => {
+	const client = new EventEmitter();
+	const broken = fakeGuild({ id: 'broken' });
+	const guild = fakeGuild();
+	client.guilds = { cache: new Collection([[broken.id, broken], [G, guild]]), fetch: async () => guild };
+	guild.client = client;
+	const warn = t.mock.method(console, 'warn', () => undefined);
+	const enabled = getStore().isEnabled;
+	t.mock.method(getStore(), 'isEnabled', (id) => {
+		if (id === broken.id) throw new Error('database unavailable');
+		return enabled(id);
+	});
+	const { tick } = tracker.startTracking(client);
+	await tick();
+	await new Promise((resolve) => setImmediate(resolve));
+	client.emit(Events.MessageCreate, {
+		guildId: G, inGuild: () => true, channel: guild.channels.cache.get(TEXT),
+		author: { id: ANN, displayName: 'Ann', displayAvatarURL: () => null },
+	});
+	await tick();
+	assert.ok(warn.mock.calls.some((call) => call.arguments.includes('database unavailable')));
+	assert.equal(getStore().overview(G, 7).messages, 1);
+});
+
 test('the server overview shows the totals and a chart', async () => {
 	add({
 		messages: [said(100), said(20, { user: '3' })],
@@ -162,7 +194,7 @@ test('the server overview shows the totals and a chart', async () => {
 });
 
 test('a change is only shown when everything compared was counted', () => {
-	const long = { since: '2026-01-01T00:00:00Z', days: 14 };
+	const long = { since: new Date(Date.now() - 30 * 86400000).toISOString(), days: 14 };
 	assert.equal(replies.formatChange(120, 100, long), '\n▲ 20%（比前 14 天）');
 	assert.equal(replies.formatChange(50, 100, long), '\n▼ 50%（比前 14 天）');
 	assert.equal(replies.formatChange(50, 0, long), '');
@@ -207,7 +239,7 @@ test('a hidden channel is only answered to whoever may see it, and only to them'
 	const guild = fakeGuild();
 	const allowed = fakeInteraction(guild, { sub: 'channel', options: { channel: guild.channels.cache.get(HIDDEN) } });
 	await replies.executeStats(allowed);
-	assert.ok(allowed.sent[0][1].flags);
+	assert.equal(allowed.sent[0][1].flags, MessageFlags.Ephemeral);
 	assert.ok(allowed.sent.at(-1)[1].embeds);
 	const refused = fakeInteraction(guild, { sub: 'channel', options: { channel: { ...guild.channels.cache.get(HIDDEN), permissionsFor: () => none } } });
 	await replies.executeStats(refused);
@@ -231,7 +263,8 @@ test('/stats privacy is for whoever asks', async () => {
 	add({ messages: [said(5)] });
 	const interaction = fakeInteraction(fakeGuild(), { sub: 'privacy', options: { enabled: true } });
 	await replies.executeStats(interaction);
-	assert.match(lastText(interaction), /已开启隐私模式/);
+	assert.equal(interaction.sent[0][1].flags, MessageFlags.Ephemeral);
+	assert.match(lastText(interaction), /已开启隐私模式.*非永久/);
 	assert.equal(getStore().isPrivate(ANN), true);
 	assert.deepEqual(getStore().top(G, 'message_users', 7, 10), []);
 	await replies.executeStats(fakeInteraction(fakeGuild(), { sub: 'privacy', options: { enabled: false } }));

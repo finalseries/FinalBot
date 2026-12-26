@@ -5,15 +5,13 @@ const fsp: typeof import('node:fs/promises') = require('node:fs/promises');
 const path: typeof import('node:path') = require('node:path');
 const { Readable, Transform }: typeof import('node:stream') = require('node:stream');
 const { pipeline }: typeof import('node:stream/promises') = require('node:stream/promises');
-const { fitVideoToLimit, probeVideo, assertUsableVideo, EmptyFileError, MIN_VIDEO_BYTES }: import('./video.ts').Api = require('./video.ts');
-const { imageExtension }: import('./download.ts').Api = require('./download.ts');
+const { imageExtension, attachFiles }: import('./download.ts').Api = require('./download.ts');
 const { timeoutSignal }: import('./deadline.ts').Api = require('./deadline.ts');
 const { mediaLog, formatMb }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
 
 // LinkHub (../LinkHub) is the parsing aggregator: it routes a link across several open-source
 // parsers (yt-dlp, cobalt, XHS-Downloader, ...) and returns post metadata plus media links.
-// The bot still downloads, compresses and uploads itself. Every fetcher in media.ts is wrapped
-// with withFallbackChain() (chain.ts): LinkHub first, the site's own parser as fallback.
+// The bot still downloads, compresses and uploads itself.
 const API_URL = (process.env.LINKHUB_API_URL ?? '').replace(/\/+$/, '');
 const API_KEY = process.env.LINKHUB_API_KEY ?? '';
 const PARSE_TIMEOUT_MS = 60 * 1000;
@@ -72,7 +70,7 @@ function isGifFormat(format: Json) {
 // the size is known, then any H.264, then any combined video + audio, then whatever is first.
 // GIFs are never picked here; animated items try them first in downloadItem.
 function pickVideoFormat(formats: Json[], maxBytes: number) {
-	const videos = formats.filter((format: Json) => !isGifFormat(format));
+	const videos = formats.filter((format: Json) => !isGifFormat(format) && !isAudioOnly(format));
 	const combined = videos.filter(
 		(format: Json) => format.hasVideo !== false && format.hasAudio !== false,
 	);
@@ -208,8 +206,8 @@ async function downloadItem(item: Json, dir: string, index: number, maxBytes: nu
 		}
 	}
 	if (item.type === 'video' || item.type === 'audio') {
-		const format = pickVideoFormat(item.formats, maxBytes);
-		if (!format) return null;
+		const format = item.type === 'audio' ? item.formats[0] : pickVideoFormat(item.formats, maxBytes);
+		if (!format) throw new Error('LinkHub offered no video format');
 		if (isVideoOnly(format) && item.formats.some(isAudioOnly)) {
 			throw new SplitStreamsError(
 				`LinkHub offers only a video-only stream (${format.id ?? '?'}, ${format.videoCodec ?? '?'}) and a separate audio stream; downloading it would post a video without sound`,
@@ -246,54 +244,10 @@ async function fetchViaLinkHub(url: string, dir: string, maxBytes: number, onSta
 	onStage?.('downloading');
 	const list: Json[] = items.slice(0, MAX_FILES);
 
-	// A single video may be compressed to fit; with several items, keep whatever fits as-is.
-	if (list.length === 1) {
-		const file = await downloadItem(list[0], dir, 1, maxBytes);
-		if (file?.isVideo) {
-			const { filePath, compressed } = await fitVideoToLimit(
-				file.path,
-				dir,
-				maxBytes,
-				onStage,
-				file.durationSec,
-				{ youtube: meta.platform === 'youtube', allowLowQualityYouTube },
-			);
-			result.files.push({
-				path: filePath,
-				name: `${filePrefix}video.${compressed ? 'mp4' : file.ext}`,
-			});
-			result.compressed = compressed;
-		}
-		else if (file) {
-			result.files.push({ ...file, name: filePrefix + file.name });
-		}
-		return result;
-	}
-
-	let totalBytes = 0;
-	for (const [index, item] of list.entries()) {
-		const file = await downloadItem(item, dir, index + 1, maxBytes - totalBytes);
-		if (!file) continue;
-		const { size } = await fsp.stat(file.path);
-		// Unlike the single-video path above, nothing has looked at these files yet: an empty one
-		// fails the whole attempt so the next route gets a chance.
-		if (size === 0) throw new EmptyFileError(`item ${index + 1} is 0 bytes`);
-		if (file.isVideo) {
-			// A file under the size floor is rejected on size alone; no need to run ffprobe on it.
-			const probe = size >= MIN_VIDEO_BYTES ? await probeVideo(file.path) : null;
-			assertUsableVideo(size, probe, `item ${index + 1}`);
-		}
-		if (totalBytes + size > maxBytes) {
-			mediaLog.info(`skipping item ${index + 1} (${formatMb(size)}): over the upload limit`);
-			continue;
-		}
-		totalBytes += size;
-		result.files.push({ ...file, name: filePrefix + file.name });
-	}
-	if (result.files.length < list.length) {
-		result.note = `共 ${list.length} 个媒体，受上传上限只附上 ${result.files.length} 个`;
-	}
-	return result;
+	return attachFiles(result, list.length, dir, maxBytes, onStage,
+		(index, remaining) => downloadItem(list[index - 1], dir, index, remaining),
+		{ filePrefix, youtube: meta.platform === 'youtube', allowLowQualityYouTube, checkVideos: true },
+	);
 }
 
 const api = {
@@ -302,7 +256,6 @@ const api = {
 	// For tests.
 	pickVideoFormat,
 	downloadItem,
-	SplitStreamsError,
 };
 module.exports = api;
 export type Api = typeof api;

@@ -3,13 +3,8 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { withFallbackChain } = require('../../services/sites/chain.ts');
-const { fetchYouTube } = require('../../services/sites/youtube.ts');
-
-const chain = withFallbackChain(fetchYouTube, {
-	site: 'YouTube',
-	alt: (url, dir, maxBytes, onStage) => fetchYouTube(url, dir, maxBytes, onStage, { strategy: 'alt' }),
-});
+const { findSupportedSite } = require('../../services/media.ts');
+const chain = findSupportedSite(process.argv[2]).fetch;
 
 (async () => {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'chain-driver-'));

@@ -11,8 +11,9 @@ const { createWebApp, safeNext } = require('../services/web/app.ts');
 
 const SECRET = 'x'.repeat(40);
 
-function distDir() {
+function distDir(t) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'finalbot-web-'));
+	t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 	fs.mkdirSync(path.join(dir, 'assets'));
 	fs.writeFileSync(path.join(dir, 'index.html'), '<title>page</title>');
 	fs.writeFileSync(path.join(dir, 'assets', 'app.js'), '1');
@@ -49,7 +50,7 @@ async function start(t, options = {}) {
 		heatmap: read('heatmap', { messages: [] }),
 		top: read('top', [{ id: 'c1', name: 'general', public: true, value: 5 }, { id: 'c2', name: 'secret-plans', public: false, value: 3 }]),
 	};
-	const app = createWebApp({ discord: options.noLogin ? null : discord, store, secret: SECRET, secure: true, distDir: distDir(), sourceUrl: 'https://code.test', api: options.store && ((_request, response) => response.status(418).end()) });
+	const app = createWebApp({ discord: options.noLogin ? null : discord, store, secret: SECRET, secure: true, distDir: distDir(t), sourceUrl: 'https://code.test', api: options.store && ((_request, response) => response.status(418).end()) });
 	const server = app.listen(0, '127.0.0.1');
 	await new Promise((resolve) => server.once('listening', resolve));
 	t.after(() => server.close());
@@ -227,6 +228,15 @@ test('API keys: made once, listed without the key, and removed', async (t) => {
 	assert.equal((await remove()).status, 200);
 	assert.equal(store.apiKeyGuild(key), null);
 	assert.equal((await remove()).status, 404);
+
+	for (const name of ['.', '..', 'a/b?x&y+z']) {
+		const created = await make(name);
+		assert.equal(created.status, 201);
+		const { key: token } = await created.json();
+		const removed = await get('/api/guilds/1/keys?name=' + encodeURIComponent(name), cookie, { method: 'DELETE', headers: { ...PAGE, cookie } });
+		assert.equal(removed.status, 200);
+		assert.equal(store.apiKeyGuild(token), null);
+	}
 });
 
 test('API keys: only from this page, signed in, with the permission right now', async (t) => {

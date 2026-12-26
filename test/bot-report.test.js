@@ -107,21 +107,25 @@ async function report(feature, { customId = 'fb:m:btn:m1', ...rest } = {}) {
 
 // ---------------------------------------------------------------- switched off by default
 
-test('without the webhook settings nothing is shown, stored or sent', async () => {
+test('disabled feedback explains stale interactions privately and never stores or sends a report', async () => {
 	const feature = makeFeature({ env: {} });
 	assert.equal(feature.config.enabled, false);
 	assert.deepEqual(feature.failureComponents(), []);
 	record(feature);
 	assert.equal(fs.existsSync(path.join(dir, FILE_NAME)), false, 'no data file is created');
-	for (const run of [
-		() => feature.handleButton(buttonOn()),
-		() => feature.handleContextMenu(menuOn()),
-		() => feature.handleCommand(slash({ url: YOUTUBE })),
-		() => feature.handleModalSubmit(submit({ customId: 'fb:m:btn:m1' })),
+	for (const [run, interaction] of [
+		[feature.handleButton, buttonOn()],
+		[feature.handleContextMenu, menuOn()],
+		[feature.handleCommand, slash({ url: YOUTUBE })],
+		[feature.handleModalSubmit, submit({ customId: 'fb:m:btn:m1' })],
 	]) {
-		const interaction = await run.call(null);
-		assert.equal(interaction, undefined);
+		await run(interaction);
+		assert.equal(interaction.replies.length, 1);
+		assert.match(text(interaction), /目前没有开启/);
+		assert.equal(interaction.replies[0].flags, 64);
+		assert.deepEqual(interaction.modals, []);
 	}
+	assert.equal(fs.existsSync(path.join(dir, FILE_NAME)), false);
 	assert.deepEqual(sent, []);
 });
 
@@ -480,7 +484,6 @@ test('each person gets 3 new tickets a day; merging does not count, the next day
 	assert.match(text(answers[3]), /你最近 24 小时已经回报了 3 次/);
 	assert.equal(sent.length, 3);
 
-	record(feature, { id: 'mX', userId: 'u9' });
 	const other = await report(feature, { customId: 'fb:m:btn:m1', id: 'i-other', userId: 'u2' });
 	assert.match(text(other), /已经有人回报过了/, 'a merge works even for a person who is not at the limit');
 	const stillLimited = await report(feature, { customId: 'fb:m:btn:m4', id: 'i-again', userId: 'u1' });
@@ -1053,7 +1056,11 @@ test('old rows are dropped: contexts after 14 days, and the file never grows pas
 	assert.equal(store.stats().contexts, 5);
 	assert.equal(store.findContextByMessage('m0'), null);
 	assert.equal(store.findContextByMessage('m11').message_id, 'm11');
-	clock += 15 * DAY_MS;
+	clock += 14 * DAY_MS;
+	for (const reader of [store, createStore({ dir, now, log })]) {
+		assert.equal(reader.findContextByMessage('m11'), null);
+		assert.equal(reader.findRecentContext({ userId: 'u', urlKey: 'k', withinMs: 30 * DAY_MS }), null);
+	}
 	store.recordContext({ message_id: 'fresh', user_id: 'u', url_key: 'k' });
 	assert.equal(store.stats().contexts, 1);
 });
@@ -1146,4 +1153,32 @@ test('2026-11-17 Facebook reel: the bot posted another reel\'s video; the report
 		[data.site, data.symptom, data.url, data.bot_version, data.message_id, data.outcome, data.duration_sec, data.bytes, data.layer],
 		['Facebook', 'wrong_media', 'https://www.facebook.com/reel/858979257261500', '7ec20716edda', 'm-1117', 'success', 15.027, null, 'linkhub'],
 	);
+});
+
+test('merged reports and pending retries share a single active delivery', async () => {
+	let calls = 0;
+	const gate = Promise.withResolvers();
+	const feature = makeFeature({ send: async () => {
+		calls++;
+		await gate.promise;
+		return ACCEPTED;
+	} });
+	record(feature);
+	const first = report(feature, { id: 'i1' });
+	await new Promise((resolve) => setImmediate(resolve));
+	const second = report(feature, { id: 'i2' });
+	const retry = feature.redeliverPending();
+	await new Promise((resolve) => setImmediate(resolve));
+	gate.resolve();
+	await Promise.all([first, second, retry]);
+	assert.equal(calls, 1);
+});
+
+test('Facebook photo ids distinguish reports without forwarding unrelated query data', async () => {
+	const feature = makeFeature();
+	for (const id of ['123', '456']) {
+		record(feature, { id, url: 'https://www.facebook.com/photo/?fbid=' + id + '&tracking=discard', site: 'Facebook' });
+		await report(feature, { id: 'i' + id, customId: 'fb:m:btn:' + id });
+	}
+	assert.deepEqual(sent.map(({ data }) => data.url), ['123', '456'].map((id) => 'https://www.facebook.com/photo?fbid=' + id));
 });
