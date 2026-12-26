@@ -13,3 +13,9 @@ compose.nas.yaml
 compose.nas.dev.yaml
 data
 .github
+AGENTS.md
+CLAUDE.md
+CLAUDE.local.md
+TASKS.md
+CONTRIBUTING.md
+docs/*.md
