@@ -1,6 +1,5 @@
 import type { Json } from '../types.ts';
 
-
 export type MovieKind = 'now' | 'upcoming';
 export type CardType = MovieKind | 'reminder';
 
@@ -40,7 +39,7 @@ export interface Taste {
 	ratingByTmdb: Map<number, number>;
 	genres: Map<number, Json>;
 	people: Map<number, Json>;
-	ratings: { rating: number; movie: { ids: { tmdb: number }; title: string } }[];
+	ratings: { rating: number; tmdb: number; title: string }[];
 }
 
 // One movie the recommender has judged for a subscriber, as the admin stores it.

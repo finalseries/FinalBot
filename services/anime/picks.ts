@@ -23,8 +23,6 @@ const SETTINGS_URL = `${SITE_URL}/settings`;
 const ACCENT_COLOR = 0x6fc3a0;
 // What the command asked for: a genre, a decade, ... (sent to the admin as is).
 type Filters = Record<string, Json>;
-type PickId = string | number;
-type Show = (text: string) => Promise<unknown>;
 
 // AniList's genres (the value admin filters on) with their Chinese names.
 const GENRES = [
@@ -70,8 +68,7 @@ const STAGE_TEXT: Record<string, string> = {
 	pools: '⏳ 正在建候选池：续作 / 猜你喜欢 / 跨界 / 新坑 / 新番…',
 	card: '⏳ 正在挑一部…',
 };
-const ignore = () => undefined;
-const { saved, recommend, replyWithPick, rememberMessage, markWant, markWatched, unrate, ratingMenu, nextPick } = createPicks('anime', STAGE_TEXT, cardMessage, explain);
+const { recommend, replyWithPick, rememberMessage, handleInteraction: handleAnimePickInteraction } = createPicks('anime', STAGE_TEXT, cardMessage, explain, UNRATED_TEASES);
 
 function traktNote(target: Json) {
 	if (!target) return 'Trakt 上找不到可靠的对应条目，这部只能看链接';
@@ -147,110 +144,6 @@ function cardMessage(card: Json, filters: Filters, userId: string, chosen: strin
 	container.addSeparatorComponents(new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small));
 	container.addActionRowComponents(buttons(card, userId, chosen));
 	return { content: '', embeds: [], components: [container], flags: MessageFlags.IsComponentsV2 as typeof MessageFlags.IsComponentsV2 };
-}
-
-function ratedMessage(title: string, rating: number | string, pickId: PickId, userId: string, changed: boolean, result: Json = null) {
-	const own = result?.own !== false;
-	const written = own ? '已标记看过并写进 Trakt。' : '已标记看过。';
-	const quota = result?.refunded
-		? `这次不算额度，${quotaLine(result)}。`
-		: own && !changed && result?.remainingToday != null ? `${quotaLine(result)}。` : '';
-	const lead = !own ? `你之前给过《${title}》${rating} 分，` : `${changed ? '改好了' : '记下了'}：《${title}》${rating} 分，`;
-	// Trakt keeps the show's rating apart from its seasons'; admin sets it to their average.
-	const show = result?.showRating != null ? `整部作品的评分也更新为 ${result.showRating} 分（各季平均）。` : '';
-	const actions = own
-		? [
-			new ButtonBuilder().setCustomId(`apick:rerate:${pickId}:${userId}`).setLabel('修改评分').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
-			new ButtonBuilder().setCustomId(`apick:unrate:${pickId}:${userId}`).setLabel('删除评分').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
-		]
-		: [];
-	return { content: `✅ ${lead}${written}${show}${quota}`, components: actions.length ? [new ActionRowBuilder<import('discord.js').ButtonBuilder>().addComponents(...actions)] : [] };
-}
-
-async function handleAnimePickInteraction(interaction: import('discord.js').ButtonInteraction | import('discord.js').StringSelectMenuInteraction) {
-	const [, action, pickId, ownerId] = interaction.customId.split(':');
-	if (interaction.user.id !== ownerId) {
-		await interaction.reply({ content: '这是别人的推荐，用 `/anime recommend` 拿一部你自己的。', flags: MessageFlags.Ephemeral });
-		return;
-	}
-	const { card, filters = {} } = saved.get(pickId) ?? {};
-	if (action === 'next') return nextPick(interaction, ownerId, filters, pickId);
-	if (action === 'rerate') {
-		await interaction.update({ content: `换个分数给《${card?.title ?? '这部'}》：`, components: ratingMenu(pickId, ownerId) });
-		return;
-	}
-	if (action === 'cancelrate') {
-		await interaction.update({ content: '已取消，没有写入任何东西。', components: [] });
-		return;
-	}
-	if (action === 'unrate') {
-		await interaction.deferUpdate();
-		let result;
-		try {
-			result = await unrate(ownerId, pickId);
-		}
-		catch (error) {
-			const text = explain(error);
-			if (!text) throw error;
-			await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral });
-			return;
-		}
-		console.info(`[anime] Unrated for ${ownerId}: ${result.title ?? pickId}, ${result.remainingToday} left today`);
-		await interaction.editReply({
-			content: `🗑️ 已删除《${result.title ?? '这部'}》的评分和这次的观看记录，退还的额度也收回了（${quotaLine(result)}）。${result.showRating != null ? `整部作品的评分现在是 ${result.showRating} 分。` : ''}`,
-			components: [],
-		});
-		if (card) await interaction.message?.channel?.messages?.fetch?.(card.messageId).then((m: Json) => m.edit(cardMessage(card, filters, ownerId))).catch(ignore);
-		return;
-	}
-	if (action === 'rate') {
-		const rating = Number((interaction as import('discord.js').StringSelectMenuInteraction).values?.[0]);
-		const changed = /^✅/.test(interaction.message?.content ?? '') || /换个分数/.test(interaction.message?.content ?? '');
-		await interaction.deferUpdate();
-		let result;
-		try {
-			result = await markWatched(ownerId, pickId, rating);
-		}
-		catch (error) {
-			const text = explain(error);
-			if (!text) throw error;
-			await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral });
-			return;
-		}
-		const title = result?.title ?? card?.title ?? '这部';
-		console.info(`[anime] Rated for ${ownerId}: ${title} → ${rating}${changed ? ' (changed)' : ''}${result?.refunded ? ' (refunded)' : ''}`);
-		await interaction.editReply(ratedMessage(title, rating, pickId, ownerId, changed, result));
-		return;
-	}
-	await interaction.deferUpdate();
-	try {
-		if (action === 'want') {
-			await markWant(ownerId, pickId);
-			console.info(`[anime] Want for ${ownerId}: ${card?.title ?? pickId}`);
-			if (card) await interaction.editReply(cardMessage(card, filters, ownerId, 'want'));
-			await interaction.followUp({ content: `👍 《${card?.title ?? '这部'}》已加进你的 Trakt 想看列表。` });
-		}
-		else if (action === 'seen') {
-			const result = await markWatched(ownerId, pickId, null);
-			const title = result?.title ?? card?.title ?? '这部';
-			if (result.rated) {
-				console.info(`[anime] Seen for ${ownerId}: ${title} (already rated ${result.rating})`);
-				if (card) await interaction.editReply(cardMessage(card, filters, ownerId, 'seen'));
-				await interaction.followUp(ratedMessage(title, result.rating, pickId, ownerId, false, result));
-			}
-			else {
-				await interaction.followUp({
-					content: UNRATED_TEASES[Math.floor(Math.random() * UNRATED_TEASES.length)](title),
-					components: ratingMenu(pickId, ownerId),
-				});
-			}
-		}
-	}
-	catch (error) {
-		const text = explain(error);
-		if (!text) throw error;
-		await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral });
-	}
 }
 
 const api = { GENRES, DECADES, FORMATS, LENGTHS, recommend, replyWithPick, rememberMessage, explain, handleAnimePickInteraction };

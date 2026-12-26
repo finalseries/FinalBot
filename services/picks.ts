@@ -35,13 +35,14 @@ function isTimeout(error: Json) {
 function createPicks(
 	kind: 'movie' | 'anime',
 	stages: Record<string, string>,
-	cardMessage: (card: Json, filters: Filters, ownerId: string) => import('discord.js').InteractionEditReplyOptions,
+	cardMessage: (card: Json, filters: Filters, ownerId: string, chosen?: string | null) => import('discord.js').InteractionEditReplyOptions,
 	explain: (error: Json) => string | null,
+	unrated: ((title: string) => string)[],
 ) {
 	const prefix = kind === 'movie' ? 'pick' : 'apick';
 	const base = kind === 'movie' ? '/picks' : '/anime-picks';
 	const path = (userId: string) => `${base}/${part(userId)}`;
-	const saved = new Map<string, { card: Json; filters: Filters }>();
+	const saved = new Map<string, { card: Json; filters: Filters; editing?: Promise<void> }>();
 
 	function remember(card: Json, filters: Filters) {
 		saved.set(String(card.pickId), { card, filters });
@@ -61,8 +62,11 @@ function createPicks(
 			if (!isTimeout(error)) throw error;
 			// Admin may already have saved the result while the reply was in transit.
 			const listed = await admin.movieRequest('GET', path(userId), undefined, 15000).catch(() => null);
-			const fresh = (listed?.picks ?? []).find((p: Json) => !p.action && p.card && p.shownAt && Date.parse(`${p.shownAt}Z`) >= started - 60000);
-			if (!fresh) throw error;
+			const matches = (listed?.picks ?? []).filter((p: Json) =>
+				!p.action && p.card && p.shownAt && p.pickId !== skip && !saved.has(String(p.pickId)) && Date.parse(`${p.shownAt}Z`) >= started,
+			);
+			if (matches.length !== 1) throw error;
+			const [fresh] = matches;
 			console.warn(`[${kind}] Recovered pick for ${userId} after timeout.`);
 			return { ...fresh.card, pickId: fresh.pickId, mode: fresh.mode, modeLabel: fresh.modeLabel, reason: fresh.reason, remainingToday: listed.remainingToday, bonusLeft: listed.bonus };
 		}
@@ -159,9 +163,21 @@ function createPicks(
 		};
 		try {
 			const next = await pickWithProgress(ownerId, filters, pickId, show);
-			rememberMessage(next.pickId, interaction.message);
 			logPick(ownerId, next, true);
-			await interaction.editReply(cardMessage(next, filters, ownerId));
+			const previous = saved.get(String(pickId));
+			if (previous) {
+				// Wait out any rating edit already on the wire before replacing the card.
+				delete previous.card.messageId;
+				await previous.editing;
+			}
+			try {
+				await interaction.editReply(cardMessage(next, filters, ownerId));
+			}
+			catch (error) {
+				rememberMessage(pickId, interaction.message);
+				throw error;
+			}
+			rememberMessage(next.pickId, interaction.message);
 			if (note) await interaction.webhook.deleteMessage(note.id).catch(ignore);
 		}
 		catch (error) {
@@ -171,7 +187,113 @@ function createPicks(
 		}
 	}
 
-	return { saved, recommend, replyWithPick, rememberMessage, markWant, markWatched, unrate, ratingMenu, nextPick };
+	// After a rating: what was written, whether the pick was given back, and the ways to change
+	// one's mind. A rating the person had given earlier (result.own false) is theirs, not ours to
+	// remove, and earns no refund.
+	function ratedMessage(title: string, rating: number | string, pickId: PickId, userId: string, changed: boolean, result: Json = null) {
+		const own = result?.own !== false;
+		const written = kind === 'movie' && result?.action === 'rated' ? '已写进 Trakt。' : own ? '已标记看过并写进 Trakt。' : '已标记看过。';
+		const quota = result?.refunded
+			? `这次不算额度，${quotaLine(result)}。`
+			: own && !changed && result?.remainingToday != null ? `${quotaLine(result)}。` : '';
+		const lead = !own ? `你之前给过《${title}》${rating} 分，` : `${changed ? '改好了' : '记下了'}：《${title}》${rating} 分，`;
+		const show = result?.showRating != null ? `整部作品的评分也更新为 ${result.showRating} 分（各季平均）。` : '';
+		const actions = own
+			? [
+				new ButtonBuilder().setCustomId(`${prefix}:rerate:${pickId}:${userId}`).setLabel('修改评分').setEmoji('✏️').setStyle(ButtonStyle.Secondary),
+				new ButtonBuilder().setCustomId(`${prefix}:unrate:${pickId}:${userId}`).setLabel('删除评分').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
+			]
+			: [];
+		return {
+			content: `✅ ${lead}${written}${show}${quota}`,
+			components: actions.length ? [new ActionRowBuilder<import('discord.js').ButtonBuilder>().addComponents(...actions)] : [],
+		};
+	}
+
+	async function handleInteraction(interaction: import('discord.js').ButtonInteraction | import('discord.js').StringSelectMenuInteraction) {
+		const [, action, pickId, ownerId] = interaction.customId.split(':');
+		if (interaction.user.id !== ownerId) {
+			await interaction.reply({ content: `这是别人的推荐，用 \`/${kind} recommend\` 拿一部你自己的。`, flags: MessageFlags.Ephemeral });
+			return;
+		}
+		const entry = saved.get(pickId);
+		const { card, filters = {} } = entry ?? {};
+		if (action === 'next') return nextPick(interaction, ownerId, filters, pickId);
+		if (action === 'rateprompt' && kind === 'movie') {
+			await interaction.reply({ content: `给《${card?.title ?? '这部'}》打个分：`, components: ratingMenu(pickId, ownerId) });
+			return;
+		}
+		if (action === 'rerate') {
+			await interaction.update({ content: `换个分数给《${card?.title ?? '这部'}》：`, components: ratingMenu(pickId, ownerId) });
+			return;
+		}
+		if (action === 'cancelrate') {
+			await interaction.update({ content: '已取消，没有写入任何东西。', components: [] });
+			return;
+		}
+
+		// The rating menu is a separate message. Only redraw the card if it still shows this pick.
+		const redraw = async (choice: string | null, result: Json) => {
+			const id = card?.messageId;
+			if (!entry || !id) return;
+			const message = await interaction.message.channel?.messages.fetch(id);
+			if (!message || card.messageId !== id) return;
+			card.remainingToday = result.remainingToday ?? card.remainingToday;
+			card.bonusLeft = result.bonusLeft ?? card.bonusLeft;
+			entry.editing = (entry.editing ?? Promise.resolve())
+				.then(() => message.edit(cardMessage(card, filters, ownerId, choice)))
+				.then(ignore, ignore);
+			await entry.editing;
+		};
+
+		await interaction.deferUpdate();
+		try {
+			if (action === 'unrate') {
+				const result = await unrate(ownerId, pickId);
+				const show = result.showRating != null ? `整部作品的评分现在是 ${result.showRating} 分。` : '';
+				await interaction.editReply({
+					content: `🗑️ 已删除《${result.title ?? '这部'}》的评分和这次的观看记录，退还的额度也收回了（${quotaLine(result)}）。${show}`,
+					components: [],
+				});
+				await redraw(null, result).catch(ignore);
+			}
+			else if (action === 'rate') {
+				if (!interaction.isStringSelectMenu()) return;
+				const rating = Number(interaction.values[0]);
+				const changed = /换个分数/.test(interaction.message.content);
+				const result = await markWatched(ownerId, pickId, rating);
+				const title = result.title ?? card?.title ?? '这部';
+				await interaction.editReply(ratedMessage(title, rating, pickId, ownerId, changed, result));
+				await redraw(card?.mode === 'backfill' ? 'rateprompt' : 'seen', result).catch(ignore);
+			}
+			else if (action === 'want') {
+				await markWant(ownerId, pickId);
+				if (card) await interaction.editReply(cardMessage(card, filters, ownerId, 'want'));
+				await interaction.followUp({ content: `👍 《${card?.title ?? '这部'}》已加进你的 Trakt 想看列表。` });
+			}
+			else if (action === 'seen') {
+				const result = await markWatched(ownerId, pickId, null);
+				const title = result.title ?? card?.title ?? '这部';
+				if (result.rated) {
+					if (card) await interaction.editReply(cardMessage(card, filters, ownerId, 'seen'));
+					await interaction.followUp(ratedMessage(title, result.rating, pickId, ownerId, false, result));
+				}
+				else {
+					await interaction.followUp({
+						content: unrated[Math.floor(Math.random() * unrated.length)](title),
+						components: ratingMenu(pickId, ownerId),
+					});
+				}
+			}
+		}
+		catch (error) {
+			const text = explain(error);
+			if (!text) throw error;
+			await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral });
+		}
+	}
+
+	return { saved, recommend, replyWithPick, rememberMessage, markWatched, ratingMenu, nextPick, handleInteraction };
 }
 
 const api = { createPicks, canPickAgain, quotaLine, errorKind };

@@ -77,22 +77,21 @@ async function status(interaction: import('discord.js').ChatInputCommandInteract
 }
 
 async function check(interaction: import('discord.js').ChatInputCommandInteraction) {
-	if (!(await store.getSubscriber(interaction.user.id))) {
-		await interaction.editReply(NOT_SUBSCRIBED);
-		return;
-	}
-	const waitMs = (lastCheckAt.get(interaction.user.id) ?? 0) + CHECK_COOLDOWN_MS - Date.now();
+	const userId = interaction.user.id;
+	const now = Date.now();
+	const waitMs = (lastCheckAt.get(userId) ?? 0) + CHECK_COOLDOWN_MS - now;
 	if (waitMs > 0) {
 		await interaction.editReply(`刚检查过，${Math.ceil(waitMs / 60000)} 分钟后再试。`);
 		return;
 	}
-	lastCheckAt.set(interaction.user.id, Date.now());
+	lastCheckAt.set(userId, now);
 
 	await interaction.editReply('🔍 正在检查新片并判断，可能要一两分钟…');
 	try {
-		const result = await runNow(interaction.client, interaction.user.id);
+		const result = await runNow(interaction.client, userId);
 		if (!result) {
-			await interaction.editReply('上一次检查还在进行中，请稍后再看。');
+			if (lastCheckAt.get(userId) === now) lastCheckAt.delete(userId);
+			await interaction.editReply(result === null ? '上一次检查还在进行中，请稍后再看。' : NOT_SUBSCRIBED);
 			return;
 		}
 		await interaction.editReply(
@@ -179,9 +178,12 @@ module.exports = {
 		if (subcommand === 'subscribe') {await subscribe(interaction);}
 		else if (subcommand === 'status') {await status(interaction);}
 		else if (subcommand === 'check') {await check(interaction);}
-		else {
+		else if (subcommand === 'unsubscribe') {
 			await store.unsubscribe(interaction.user.id);
 			await interaction.editReply('已停止每日推荐。网站上的观影档案和统计还在，想再收推荐随时 `/movie subscribe`。');
+		}
+		else {
+			await interaction.editReply('这个指令已经更新，请重新选择。');
 		}
 	},
 };

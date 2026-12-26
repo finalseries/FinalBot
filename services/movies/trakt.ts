@@ -1,6 +1,6 @@
 import type { Json } from '../types.ts';
 // The watched button still needs the current rating and watch history from Trakt.
-const { movieRequest, adminApiEnabled }: import('../adminApi.ts').Api = require('../adminApi.ts');
+const { movieRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 
 const REQUEST_TIMEOUT_MS = 30 * 1000;
 // Lists like /watched come back 100 items per page; follow the pages up to this many.
@@ -54,7 +54,6 @@ async function fetchMovieStatus(userSlug: string, tmdbId: number | string) {
 }
 
 const api = {
-	traktEnabled: adminApiEnabled,
 	fetchMovieStatus,
 	TraktUserError,
 };

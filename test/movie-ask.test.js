@@ -9,7 +9,8 @@ test('concurrent asks share one response and reserve the daily quota before prog
 	claude.aiEnabled = true;
 	t.mock.method(store, 'userMovies', async () => ({}));
 	t.mock.method(store, 'getSubscriber', async () => ({ userId: 'u' }));
-	t.mock.method(tmdb, 'fetchMovieDetails', async (id) => ({ id, title: 'Film' }));
+	t.mock.method(tmdb, 'fetchMovieDetails', async (id) => ({ id, title: 'Film', belongs_to_collection: { id: 42, name: 'Saga' } }));
+	t.mock.method(tmdb, 'fetchCollection', async () => { throw new Error('offline'); });
 	t.mock.method(tmdb, 'fetchReviews', async () => []);
 	t.mock.method(tmdb, 'directors', () => []);
 	t.mock.method(tmdb, 'topCast', () => []);
@@ -35,4 +36,9 @@ test('concurrent asks share one response and reserve the daily quota before prog
 	assert.match(blocked, /明天/);
 	assert.equal(await ask(1), first);
 	assert.equal(ai.mock.callCount(), 1);
+	assert.match(ai.mock.calls[0].arguments[0].prompt, /属于「Saga」系列，暂无其他作品的资料/);
+	t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+	t.mock.timers.tick(24 * 60 * 60 * 1000);
+	assert.equal(await ask(1), first);
+	assert.equal(ai.mock.callCount(), 2);
 });

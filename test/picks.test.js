@@ -4,7 +4,7 @@ const admin = require('../services/adminApi.ts');
 const { createPicks } = require('../services/picks.ts');
 
 function setup(kind) {
-	return createPicks(kind, { card: 'waiting' }, (card) => card, () => null);
+	return createPicks(kind, { card: 'waiting' }, (card, filters, ownerId, chosen) => ({ ...card, chosen }), () => null, [() => 'rate']);
 }
 
 test('movie and anime picks isolate cards, filters, menus and action endpoints', async (t) => {
@@ -57,4 +57,80 @@ test('a late progress request cannot edit an already returned card', async (t) =
 	status.resolve({ stage: 'card' });
 	await polling;
 	assert.equal(show.mock.callCount(), 0);
+});
+
+test('timed-out requests never claim a previous or ambiguous recommendation', async (t) => {
+	const row = (pickId, age) => ({ pickId, card: {}, shownAt: new Date(Date.now() - age).toISOString().slice(0, -1) });
+	let rows = [row('old', 30000)];
+	t.mock.method(admin, 'movieRequest', async (method) => {
+		if (method === 'POST') throw new Error('timeout');
+		return { picks: rows };
+	});
+	const picks = setup('movie');
+	await assert.rejects(picks.recommend('42', {}, assert.fail), /timeout/);
+	rows = [row('a', 0), row('b', 0)];
+	await assert.rejects(picks.recommend('42', {}, assert.fail), /timeout/);
+	assert.equal(picks.saved.size, 0);
+});
+
+test('rating a pick redraws it, but a stale rating menu cannot overwrite its replacement', async (t) => {
+	const edits = [];
+	const card = { id: 'message', edit: async (data) => edits.push(data) };
+	const result = { remainingToday: 1, title: 'A', showRating: 8 };
+	t.mock.method(admin, 'movieRequest', async (_, path) =>
+		path.endsWith('/42') ? { pickId: 'new', title: 'B' } : result);
+	for (const [kind, prefix] of [['movie', 'pick'], ['anime', 'apick']]) {
+		const picks = setup(kind);
+		picks.saved.set('old', { card: { pickId: 'old', messageId: 'message', title: 'A' }, filters: {} });
+		const replies = [];
+		const interaction = {
+			user: { id: '42' }, isStringSelectMenu: () => true, values: ['8'],
+			deferUpdate: async () => undefined, editReply: async (reply) => replies.push(reply),
+			message: { id: 'menu', content: '', channel: { messages: { fetch: async () => card } } },
+		};
+		const press = (action) => picks.handleInteraction({ ...interaction, customId: prefix + ':' + action + ':old:42' });
+		await press('rate');
+		assert.equal(edits.at(-1).chosen, 'seen');
+		assert.equal(edits.at(-1).remainingToday, 1);
+		await press('unrate');
+		assert.equal(edits.at(-1).chosen, null);
+		const count = edits.length;
+		const gate = Promise.withResolvers();
+		interaction.message.channel.messages.fetch = () => gate.promise;
+		const late = press('rate');
+		await new Promise((resolve) => setImmediate(resolve));
+		await picks.nextPick({ ...interaction, message: card }, '42', {}, 'old');
+		assert.equal(replies.at(-1).title, 'B');
+		gate.resolve(card);
+		await late;
+		await press('unrate');
+		assert.equal(edits.length, count);
+	}
+});
+
+test('a rating edit already in flight finishes before a replacement is posted', async (t) => {
+	const picks = setup('movie');
+	picks.saved.set('old', { card: { pickId: 'old', messageId: 'message' }, filters: {} });
+	t.mock.method(admin, 'movieRequest', async () => ({ pickId: 'new', title: 'B' }));
+	const gate = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	const edits = [];
+	const card = { id: 'message', edit: async () => {
+		started.resolve();
+		await gate.promise;
+		edits.push('old');
+	} };
+	const interaction = {
+		customId: 'pick:unrate:old:42', user: { id: '42' },
+		message: { channel: { messages: { fetch: async () => card } } },
+		deferUpdate: async () => undefined,
+		editReply: async (payload) => { if (payload.pickId) edits.push(payload.pickId); },
+	};
+	const removing = picks.handleInteraction(interaction);
+	await started.promise;
+	const next = picks.nextPick({ ...interaction, message: card }, '42', {}, 'old');
+	await new Promise((resolve) => setImmediate(resolve));
+	gate.resolve();
+	await Promise.all([removing, next]);
+	assert.deepEqual(edits, ['old', 'new']);
 });

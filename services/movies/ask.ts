@@ -41,16 +41,20 @@ const SYSTEM_PROMPT = `你是一位懂电影、也了解这位用户口味的朋
 - 全部用简体中文，除了片名和人名不夹英文。每项一到两句，整则 200 字以内。
 - 每项用上面的表情符号和标题开头，项目之间空一行；不要加总标题或结语。`;
 
-const askCounts = new Map<string, { day: string; count: number }>();
+let askDay = '';
+const askCounts = new Map<string, number>();
 const answers = new Map<string, { text: string; at: number }>();
 const pending = new Map<string, Promise<string>>();
 
 function reserveAsk(userId: string) {
 	const day = new Date().toISOString().slice(0, 10);
-	const entry = askCounts.get(userId);
-	const count = entry?.day === day ? entry.count : 0;
+	if (day !== askDay) {
+		askCounts.clear();
+		askDay = day;
+	}
+	const count = askCounts.get(userId) ?? 0;
 	if (count >= MAX_ASKS_PER_DAY) return false;
-	askCounts.set(userId, { day, count: count + 1 });
+	askCounts.set(userId, count + 1);
 	return true;
 }
 
@@ -93,7 +97,7 @@ async function buildPrompt(subscriber: Subscriber, details: Json, record: Pick<M
 					return `${part.title}（${String(part.release_date ?? '').slice(0, 4) || '未定'}）${mark}`;
 				})
 				.join('、')
-		: '不属于系列作品';
+		: details.belongs_to_collection ? `属于「${details.belongs_to_collection.name}」系列，暂无其他作品的资料` : '不属于系列作品';
 	const keywords = (details.keywords?.keywords ?? []).slice(0, 12).map((keyword: Json) => keyword.name);
 	const reviewLines = reviews
 		.slice(0, MAX_REVIEWS)
@@ -151,8 +155,14 @@ async function handleAskButton(interaction: import('discord.js').ButtonInteracti
 	}
 
 	const key = `${userId}:${tmdbId}`;
+	const now = Date.now();
+	// Answers are inserted in completion order, so only the expired prefix needs visiting.
+	for (const [id, entry] of answers) {
+		if (now - entry.at < ANSWER_CACHE_MS) break;
+		answers.delete(id);
+	}
 	const cached = answers.get(key);
-	if (cached && Date.now() - cached.at < ANSWER_CACHE_MS) {
+	if (cached) {
 		await interaction.editReply({ content: cached.text });
 		return;
 	}

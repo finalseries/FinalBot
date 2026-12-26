@@ -2,7 +2,8 @@ import type { AiCaller, Json } from '../types.ts';
 import type { Candidate, MovieCard, MovieKind, MovieMatch, MovieRecord, MovieRecords, RegionData, RegionEntry, Subscriber, Taste, Verdict } from './types.ts';
 const { MessageFlags, RESTJSONErrorCodes }: typeof import('discord.js') = require('discord.js');
 const tmdb: import('./tmdb.ts').Api = require('./tmdb.ts');
-const { fetchMovieStatus, traktEnabled }: import('./trakt.ts').Api = require('./trakt.ts');
+const { adminApiEnabled }: import('../adminApi.ts').Api = require('../adminApi.ts');
+const { fetchMovieStatus }: import('./trakt.ts').Api = require('./trakt.ts');
 const { loadTaste, scoreMovie, favouritePeople }: import('./taste.ts').Api = require('./taste.ts');
 const { findSimilarHistory }: import('./similar.ts').Api = require('./similar.ts');
 const { aiEnabled, judgeCandidates, extractFormats }: import('./judge.ts').Api = require('./judge.ts');
@@ -149,9 +150,9 @@ async function collectReminders(userId: string, movies: MovieRecords, taste: Tas
 		if (known?.kind !== 'now' && !(record.releaseDate && record.releaseDate <= date)) continue;
 		const details = known?.details ?? (await tmdb.fetchMovieDetails(id));
 		const releaseDate = known?.releaseDate ?? tmdb.regionReleaseDate(details, regionData.region, date);
-		if (known?.kind !== 'now' && releaseDate! > date) {
-			// Postponed: wait for the new date.
-			await store.updateMovie(userId, id, { releaseDate });
+		if (known?.kind !== 'now' && (!releaseDate || releaseDate > date)) {
+			// A previous opening date alone is not evidence that the film has opened.
+			if (releaseDate) await store.updateMovie(userId, id, { releaseDate });
 			continue;
 		}
 		const entry = known ?? { details, releaseDate, rereleaseYear: tmdb.rereleaseOf(details, regionData.region, releaseDate) };
@@ -182,7 +183,14 @@ async function judgeFresh(userId: string, movies: MovieRecords, taste: Taste, re
 			candidate.formatSentences = sentences;
 			candidate.formatsHash = hash;
 		}
-		verdicts = await judgeCandidates(taste, candidates, feedbackTitles(movies));
+		try {
+			verdicts = await judgeCandidates(taste, candidates, feedbackTitles(movies));
+		}
+		catch (error) {
+			// A transient failure must not turn into a permanent rule-based rejection.
+			if (!error.message.includes('HTTP 503: admin 没有设定 ANTHROPIC_API_KEY')) throw error;
+			console.warn('[movie] AI is not configured, using rule scores.');
+		}
 	}
 
 	let judged = 0;
@@ -325,11 +333,11 @@ async function runSubscriberSteps(client: import('discord.js').Client, subscribe
 	return result;
 }
 
-async function runGuarded(client: import('discord.js').Client, subscriber: Subscriber, regionData: RegionData, trigger: string) {
+async function runGuarded(client: import('discord.js').Client, subscriber: Subscriber, regionData: RegionData | null, trigger: string) {
 	if (running.has(subscriber.userId)) return null;
 	running.add(subscriber.userId);
 	try {
-		return await runForSubscriber(client, subscriber, regionData, trigger);
+		return await runForSubscriber(client, subscriber, regionData ?? await loadRegion(subscriber.region), trigger);
 	}
 	finally {
 		running.delete(subscriber.userId);
@@ -358,11 +366,11 @@ async function runDaily(client: import('discord.js').Client) {
 	}
 }
 
-// For /movie check. Resolves to the run result, or null when a run is already in progress.
+// /movie check: null for a busy run, undefined for an inactive subscription.
 async function runNow(client: import('discord.js').Client, userId: string) {
 	const subscriber = await store.getSubscriber(userId);
-	if (!subscriber) throw new Error('Movie subscription is no longer active.');
-	return runGuarded(client, { userId, ...(subscriber as Omit<Subscriber, 'userId'>) }, await loadRegion(subscriber.region), 'command');
+	if (!subscriber) return undefined;
+	return runGuarded(client, { ...subscriber, userId }, null, 'command');
 }
 
 // Recommendation DM buttons (customId movie:<want|skip|seen|ask>:<tmdbId>). Feedback presses record the
@@ -410,7 +418,7 @@ async function nudgeToRate(interaction: import('discord.js').ButtonInteraction, 
 }
 
 const api = {
-	moviesEnabled: tmdb.tmdbEnabled && traktEnabled,
+	moviesEnabled: adminApiEnabled,
 	runDaily,
 	runNow,
 	handleFeedbackButton,
