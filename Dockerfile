@@ -13,8 +13,8 @@ ENV NODE_ENV=production
 # yt-dlp downloads TikTok videos; curl-cffi lets it impersonate a browser so TikTok doesn't block it.
 # ffmpeg compresses videos over Discord's upload limit.
 RUN apk add --no-cache python3 py3-pip ffmpeg
-# Busts the build cache whenever yt-dlp publishes a new release, so extractor fixes get picked up.
-ADD https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest /tmp/yt-dlp-release.json
+# Use the small release manifest only as a cache key. Release note edits shouldn't rerun pip and npm.
+ADD https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS /tmp/yt-dlp-release.txt
 RUN pip install --no-cache-dir --break-system-packages "yt-dlp[default,curl-cffi]"
 
 WORKDIR /app
