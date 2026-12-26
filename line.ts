@@ -189,16 +189,20 @@ async function handleEvent(event: Json) {
 		return;
 	}
 
-	// LINE can't edit messages, so the only progress hint is the loading animation (1:1 chats only).
-	if (event.source.type === 'user') {
-		await client
-			.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 })
-			.catch((error) => console.warn('LINE loading animation failed:', error.message));
-	}
-
+	// Reserve the slot before the first await so concurrent webhooks see it immediately.
 	activeJobs += 1;
 	const results: ParseResult[] = [];
 	try {
+		// The loading animation is only a progress hint for 1:1 chats.
+		if (event.source.type === 'user') {
+			try {
+				await client.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 });
+			}
+			catch (error) {
+				console.warn('LINE loading animation failed:', error.message);
+			}
+		}
+
 		const messages: LineMessage[] = [];
 		for (const url of urls) {
 			const startedAt = Date.now();
