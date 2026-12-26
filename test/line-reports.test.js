@@ -102,7 +102,8 @@ test('a slow profile is shared only within one chat and user, preserving every l
 	assert.deepEqual(logs, expected);
 });
 
-test('failed lookups still log every result and neither failures nor names stick', async (t) => {
+test('failed lookups still log every result and only successful names are cached', async (t) => {
+	t.mock.timers.enable({ apis: ['Date'], now: 1000 });
 	const profile = t.mock.fn(async () => {
 		throw new Error('offline');
 	});
@@ -111,12 +112,27 @@ test('failed lookups still log every result and neither failures nor names stick
 	assert.equal(profile.mock.callCount(), 1);
 	assert.equal(logs.length, 40);
 	assert.ok(logs.every((log) => log.user_name === null && log.result === 'busy'));
-	for (const displayName of ['Back', 'Renamed']) {
-		profile.mock.mockImplementation(async () => ({ displayName }));
-		await reportParses(user, [entry]);
-		assert.equal(logs.at(-1).user_name, displayName);
-	}
+	profile.mock.mockImplementation(async () => ({ displayName: 'Back' }));
+	await reportParses(user, [entry]);
+	profile.mock.mockImplementation(async () => ({ displayName: 'Renamed' }));
+	for (let i = 0; i < 39; i++) await reportParses(user, [entry]);
+	assert.equal(profile.mock.callCount(), 2);
+	assert.ok(logs.slice(40).every((log) => log.user_name === 'Back'));
+	t.mock.timers.tick(10 * 60 * 1000);
+	await reportParses(user, [entry]);
+	assert.equal(logs.at(-1).user_name, 'Renamed');
 	assert.equal(profile.mock.callCount(), 3);
+});
+
+test('completed names are bounded and the oldest is evicted first', async (t) => {
+	const profile = t.mock.fn(async (_, id) => ({ displayName: id }));
+	const { reportParses } = setup(profile);
+	const report = (id) => reportParses({ ...user, userId: String(id) }, [entry]);
+	for (let i = 0; i <= 1000; i++) await report(i);
+	await report(1);
+	assert.equal(profile.mock.callCount(), 1001);
+	await report(0);
+	assert.equal(profile.mock.callCount(), 1002);
 });
 
 test('missing user IDs and empty batches need no lookup', async (t) => {
