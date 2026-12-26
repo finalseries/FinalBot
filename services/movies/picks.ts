@@ -1,4 +1,6 @@
 import type { Json } from '../types.ts';
+import type { Show } from '../pickProgress.ts';
+const { withPickProgress }: import('../pickProgress.ts').Api = require('../pickProgress.ts');
 const {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -27,7 +29,6 @@ const ACCENT_COLOR = 0xe5a00d;
 // What the command asked for: a genre, a decade, ... (sent to the admin as is).
 type Filters = Record<string, Json>;
 type PickId = string | number;
-type Show = (text: string) => Promise<unknown>;
 
 const part = (value: string | number) => encodeURIComponent(value);
 
@@ -90,7 +91,6 @@ const STAGE_TEXT: Record<string, string> = {
 	pools: '⏳ 正在建候选池：舒适区 / 跨出一步 / 开新坑…',
 	card: '⏳ 正在挑片…',
 };
-const PROGRESS_INTERVAL_MS = 2500;
 // For promise chains whose failure doesn't matter (a status note that couldn't be updated).
 const ignore = () => undefined;
 
@@ -124,7 +124,7 @@ function requestProgress(userId: string) {
 
 // Runs the pick while `show(text)` is called with the current stage every few seconds; the
 // pick's result (or error) is returned once it settles. Progress failures are ignored.
-async function pickWithProgress(userId: string, filters: Filters, skip: PickId | null, show: Show): Promise<Json> {
+async function pickWithProgress(userId: string, filters: Filters, skip: PickId | null, show?: Show): Promise<Json> {
 	const started = Date.now();
 	const pending = requestPick(userId, filters, skip).catch(async (error) => {
 		// Admin may still have finished and recorded the pick after our wait ran out.
@@ -134,24 +134,7 @@ async function pickWithProgress(userId: string, filters: Filters, skip: PickId |
 		console.warn(`[movie] Pick for ${userId} took longer than ${PICK_TIMEOUT_MS / 1000}s; recovered it from the pick list.`);
 		return recovered;
 	});
-	let settled = false;
-	const settle = () => {
-		settled = true;
-	};
-	pending.then(settle, settle);
-	let lastText = null;
-	while (!settled) {
-		await new Promise((resolve) => setTimeout(resolve, PROGRESS_INTERVAL_MS));
-		if (settled) break;
-		const stage = await requestProgress(userId).then((p) => p?.stage ?? null).catch(() => null);
-		const elapsed = Math.round((Date.now() - started) / 1000);
-		const text = `${STAGE_TEXT[stage] ?? STAGE_TEXT.card}${elapsed >= 10 ? ` (${elapsed} 秒)` : ''}`;
-		if (text !== lastText) {
-			lastText = text;
-			await show(text).catch(ignore);
-		}
-	}
-	return pending;
+	return withPickProgress(pending, started, () => requestProgress(userId), STAGE_TEXT, show);
 }
 
 function markWant(userId: string, pickId: PickId) {
@@ -241,7 +224,7 @@ function remember(card: Json, filters: Filters) {
 }
 
 // /movie recommend: resolves to the reply payload; `show(text)` updates the waiting message.
-async function recommend(userId: string, filters: Filters, show: Show) {
+async function recommend(userId: string, filters: Filters, show?: Show) {
 	const card = await pickWithProgress(userId, filters, null, show);
 	remember(card, filters);
 	console.info(`[movie] Pick for ${userId}: ${card.mode} → ${card.title} (${card.tmdbId}), ${card.remainingToday} left today`);
