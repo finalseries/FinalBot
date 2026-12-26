@@ -50,6 +50,23 @@ test('only a changed history synopsis is billed when checks become due', async (
 	assert.equal(f.saved.get(prefix + 'movie:1').checkedAt, now + 90 * day);
 });
 
+test('a rate-limited history check keeps the old vector without waiting or retrying', async (t) => {
+	const f = fixture();
+	f.seed(movie(1), 1, null);
+	f.seed(movie(2), 1);
+	const original = f.mock.details;
+	f.mock.details = (id) => (id === 1 ? { ...original(id), overview: 'changed' } : original(id));
+	f.mock.status = 429;
+	const waits = t.mock.method(global, 'setTimeout', (resume) => resume());
+	const first = await f.find([movie(1)], [movie(2)]);
+	assert.equal(first.get(2)[0].id, 1);
+	assert.deepEqual(await f.find([movie(1)], [movie(2)]), first);
+	assert.equal(waits.mock.callCount(), 0);
+	assert.equal(f.charges.length, 1);
+	assert.equal(f.charges[0].timeoutMs, 3000);
+	assert.equal(f.writes.length, 0);
+});
+
 test('failed history checks keep old evidence and leave room for other titles', async (t) => {
 	const f = fixture();
 	const now = Date.now();

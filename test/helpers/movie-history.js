@@ -44,8 +44,9 @@ function fixture(ms = 0) {
 		}
 		throw new Error('Unexpected request ' + path);
 	}
-	async function aiGatewayRequest(path, { caller, body }) {
-		charges.push({ path, caller, body });
+	async function aiGatewayRequest(path, { caller, body }, timeoutMs) {
+		charges.push({ path, caller, body, timeoutMs });
+		if (mock.status) return { status: mock.status, body: {} };
 		const data = await Promise.all(
 			body.input.map(async (text, index) => ({ index, embedding: await mock.embed(text) })),
 		);

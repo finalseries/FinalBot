@@ -10,13 +10,14 @@ const { callAi, aiEnabled }: import('../aiUsage.ts').Api = require('../aiUsage.t
 // admin's AI gateway, which holds the Voyage key and records each billed call.
 const MODEL = process.env.MOVIE_EMBEDDING_MODEL || 'voyage-3.5';
 const DIMENSIONS = 512;
-const REQUEST_TIMEOUT_MS = 70 * 1000;
 // Accounts without a payment method are limited to ~10K tokens/minute, so batches stay small
 // and rate-limit answers are waited out.
 const MAX_BATCH_TOKENS = 8000;
 const MAX_BATCH_ITEMS = 64;
 const RATE_LIMIT_WAIT_MS = 65 * 1000;
-const MAX_ATTEMPTS = 5;
+const normalRequest = { maxAttempts: 5, timeoutMs: 70 * 1000 };
+// An optional recheck already has usable vectors. Never wait out a rate limit for it.
+const historyRecheck = { maxAttempts: 1, timeoutMs: 3000 };
 const MAX_OVERVIEW_LENGTH = 1200;
 // A lookup spends at most one extra wave of TMDB requests on old titles.
 const HISTORY_CHECK_LIMIT = 4;
@@ -93,14 +94,14 @@ interface EmbeddingItem {
 }
 
 // Rate-limited attempts aren't billed (admin doesn't record them); they're waited out here.
-async function requestEmbeddings(texts: string[]): Promise<number[][]> {
+async function requestEmbeddings(texts: string[], { maxAttempts, timeoutMs }: typeof normalRequest): Promise<number[][]> {
 	for (let attempt = 1; ; attempt++) {
 		const { status, body: payload } = await callAi('embeddings', {
 			feature: 'movie-embedding',
-			timeoutMs: REQUEST_TIMEOUT_MS,
+			timeoutMs,
 			body: { input: texts, model: MODEL, input_type: 'document', output_dimension: DIMENSIONS },
 		});
-		if (status === 429 && attempt < MAX_ATTEMPTS) {
+		if (status === 429 && attempt < maxAttempts) {
 			console.warn(`[movie] Voyage rate limit hit; waiting ${RATE_LIMIT_WAIT_MS / 1000}s (attempt ${attempt})`);
 			await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
 			continue;
@@ -111,11 +112,11 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 	}
 }
 
-async function writeBatch(batch: EmbeddingItem[]) {
+async function writeBatch(batch: EmbeddingItem[], policy: typeof normalRequest) {
 	// A history check also persists the check date for unchanged titles. Use the same
 	// per-key write reservation so a timestamp update cannot overwrite a newer vector.
 	const changed = batch.filter(({ key, text }) => cache.items[key]?.hash !== hashText(text));
-	const vectors = changed.length ? await requestEmbeddings(changed.map((item) => item.text)) : [];
+	const vectors = changed.length ? await requestEmbeddings(changed.map((item) => item.text), policy) : [];
 	if (vectors.length !== changed.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
 	changed.forEach((item, index) => {
 		// 4 decimals keep the file small without changing similarities in any meaningful way.
@@ -126,7 +127,7 @@ async function writeBatch(batch: EmbeddingItem[]) {
 	if (changed.length) console.log(`[movie] Embedded ${changed.length} title(s) with ${MODEL}`);
 }
 
-async function writeEmbeddings(pending: EmbeddingItem[]) {
+async function writeEmbeddings(pending: EmbeddingItem[], policy = normalRequest) {
 	let batch: EmbeddingItem[] = [];
 	let batchTokens = 0;
 	let work = Promise.resolve();
@@ -134,7 +135,7 @@ async function writeEmbeddings(pending: EmbeddingItem[]) {
 	const enqueue = () => {
 		if (!batch.length) return;
 		const items = batch;
-		work = work.then(() => writeBatch(items)).finally(() => {
+		work = work.then(() => writeBatch(items, policy)).finally(() => {
 			for (const { key } of items) inFlight.delete(key);
 		});
 		for (const { key } of items) inFlight.set(key, work);
@@ -201,7 +202,7 @@ async function embedHistory<T>(titles: Map<string, T>, textsFor: (refs: T[]) => 
 	try {
 		const texts = await textsFor(due.map(([, ref]) => ref));
 		const ready = texts.filter(({ key }) => cache.items[key] === snapshot.get(key) && !inFlight.has(key));
-		if (ready.length) await writeEmbeddings(ready);
+		if (ready.length) await writeEmbeddings(ready, historyRecheck);
 	}
 	catch (error) {
 		console.warn('[movie] History vector check failed:', error.message);
