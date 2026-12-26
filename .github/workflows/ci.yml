@@ -7,6 +7,11 @@ on:
     tags: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      populate:
+        description: Save the benchmark cache
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,11 +37,29 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run lint
-      - run: npm run typecheck
-        if: ${{ !cancelled() }}
-      - run: npm test
-        if: ${{ !cancelled() }}
+      - name: 并行执行 lint、类型检查和测试
+        shell: bash
+        run: |
+          labels=(lint typecheck test)
+          pids=()
+          for task in "${labels[@]}"; do
+            npm run "$task" > "$RUNNER_TEMP/$task.log" 2>&1 &
+            pids+=("$!")
+          done
+
+          # Collect all failures, including a process that finished before the first wait.
+          failed=0
+          for i in "${!pids[@]}"; do
+            task=${labels[$i]}
+            if ! wait "${pids[$i]}"; then
+              echo "::error::npm run $task failed"
+              failed=1
+            fi
+            echo "::group::npm run $task"
+            cat "$RUNNER_TEMP/$task.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
 
   web:
     name: 网页能建置，每一页都打得开
@@ -51,8 +74,16 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             web/package-lock.json
-      - run: npm ci
-      - run: npm --prefix web ci
+      - name: 并行安装主程序和网页依赖
+        run: |
+          npm ci &
+          root=$!
+          npm --prefix web ci &
+          web=$!
+          failed=0
+          wait "$root" || failed=1
+          wait "$web" || failed=1
+          exit "$failed"
       # Build with type check, then every page in the runner's Chrome with made-up numbers.
       - run: npm run web:smoke
 
@@ -63,59 +94,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - run: docker build -t finalbot:ci .
-
-      - name: 工具都在镜像里
+      # PRs can read their base branch cache. Writing from a PR only benefits its own reruns.
+      # Fall back to a plain build on runners without the containerd image store.
+      - name: Check Docker cache support
+        id: store
         run: |
-          docker run --rm --entrypoint sh finalbot:ci -ec 'node --version; yt-dlp --version; ffmpeg -version | head -1; doppler --version'
+          if docker info --format '{{json .DriverStatus}}' | grep -q 'io.containerd.snapshotter.v1'; then
+            echo 'gha=true' >> "$GITHUB_OUTPUT"
+          fi
 
-      # Use the same FFmpeg as production. Check both tools first so missing binaries can't skip tests.
-      - name: 用镜像里的 ffmpeg 和 ffprobe 验证影片与重试
-        run: |
-          docker run --rm --entrypoint sh finalbot:ci -ec '
-            ffmpeg -version >/dev/null
-            ffprobe -version >/dev/null
-            node --test test/fallback-chain.test.js test/ytdlp-stub.test.js
-          '
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          tags: finalbot:ci
+          load: true
+          cache-from: ${{ steps.store.outputs.gha == 'true' && 'type=gha,scope=parallel-benchmark' || '' }}
+          cache-to: ${{ steps.store.outputs.gha == 'true' && inputs.populate && 'type=gha,scope=parallel-benchmark,mode=max,ignore-error=true' || '' }}
 
-      # Without a token the bot loads every module and command, then stops at the login.
-      - name: Discord bot 载入到登录为止
+      - name: 并行验证镜像工具、影片重试、Discord、LINE、网页和 Compose
         run: |
-          out=$(timeout 60 docker run --rm finalbot:ci 2>&1 || true)
-          echo "$out"
-          grep -q TokenInvalid <<< "$out"
-
-      # Placeholder settings: the server starts, but nothing is ever sent to LINE.
-      - name: LINE bot 开始监听
-        run: |
-          docker run -d --name line -p 8787:8787 -e LINE_CHANNEL_SECRET=ci -e LINE_CHANNEL_ACCESS_TOKEN=ci \
-            -e LINE_PUBLIC_URL=https://example.com finalbot:ci node line.js
-          curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { docker logs line; exit 1; }
-
-      - name: LINE bot 收到停止讯号后正常结束
-        run: |
-          docker exec line sh -c 'wget -q -O /dev/null http://127.0.0.1:8787/'
-          docker stop line
-          docker logs line
-          test "$(docker inspect -f '{{.State.ExitCode}}' line)" = 0
-
-      # No sign-in settings: the page opens and says so, instead of restarting forever.
-      - name: 网页开始提供服务，并能正常结束
-        run: |
-          docker run -d --name web -p 8788:8788 finalbot:ci node web.ts
-          curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/healthz || { docker logs web; exit 1; }
-          curl -sS --fail http://127.0.0.1:8788/ | grep -q '/assets/'
-          curl -sS --fail http://127.0.0.1:8788/api/me | grep -q '"loginReady":false'
-          docker stop web
-          docker logs web
-          test "$(docker inspect -f '{{.State.ExitCode}}' web)" = 0
-
-      # The healthcheck commands live in the compose files.
-      - name: compose 档案有效
-        run: |
-          for file in compose.coolify.yaml compose.nas.yaml; do
-            DOPPLER_TOKEN=ci CLOUDFLARE_TUNNEL_TOKEN=ci docker compose -f "$file" config -q
-          done
           cp .env.example .env
-          docker compose --profile web --profile line --profile xhs config -q
-          docker run --rm --entrypoint sh finalbot:ci -ec 'touch /tmp/finalbot-ready; find /tmp/finalbot-ready -mmin -2 | grep -q .; touch -d "2020-01-01 00:00" /tmp/finalbot-ready; ! (find /tmp/finalbot-ready -mmin -2 | grep -q .)'
+          bash .github/image-smoke.sh
