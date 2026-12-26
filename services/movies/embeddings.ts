@@ -18,8 +18,18 @@ const MAX_BATCH_ITEMS = 64;
 const RATE_LIMIT_WAIT_MS = 65 * 1000;
 const MAX_ATTEMPTS = 5;
 const MAX_OVERVIEW_LENGTH = 1200;
+// A lookup spends at most one extra wave of TMDB requests on old titles.
+const HISTORY_CHECK_LIMIT = 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const HISTORY_CHECK_INTERVAL_MS = 90 * DAY_MS;
 
-const cache: { items: Record<string, { hash: string; vector: number[] }> } = { items: {} };
+interface CachedEmbedding {
+	hash: string;
+	vector: number[];
+	checkedAt?: number;
+}
+const cache: { items: Record<string, CachedEmbedding> } = { items: {} };
+const attempted = new WeakMap<CachedEmbedding, number>();
 const cacheKey = (key: string) => MODEL + ':' + DIMENSIONS + ':' + key;
 const inFlight = new Map<string, Promise<void>>();
 
@@ -102,13 +112,18 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 }
 
 async function writeBatch(batch: EmbeddingItem[]) {
-	const vectors = await requestEmbeddings(batch.map((item) => item.text));
-	if (vectors.length !== batch.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
-	batch.forEach((item, index) => {
+	// A history check also persists the check date for unchanged titles. Use the same
+	// per-key write reservation so a timestamp update cannot overwrite a newer vector.
+	const changed = batch.filter(({ key, text }) => cache.items[key]?.hash !== hashText(text));
+	const vectors = changed.length ? await requestEmbeddings(changed.map((item) => item.text)) : [];
+	if (vectors.length !== changed.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
+	changed.forEach((item, index) => {
 		// 4 decimals keep the file small without changing similarities in any meaningful way.
 		cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
 	});
+	for (const { key } of batch) cache.items[key] = { ...cache.items[key], checkedAt: Date.now() };
 	await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
+	if (changed.length) console.log(`[movie] Embedded ${changed.length} title(s) with ${MODEL}`);
 }
 
 async function writeEmbeddings(pending: EmbeddingItem[]) {
@@ -134,7 +149,6 @@ async function writeEmbeddings(pending: EmbeddingItem[]) {
 	}
 	enqueue();
 	await work;
-	if (pending.length) console.log(`[movie] Embedded ${pending.length} title(s) with ${MODEL}`);
 }
 
 // Other subscribers may have filled a miss while TMDB was responding. Share overlapping
@@ -144,7 +158,15 @@ async function embedPending(items: EmbeddingItem[], refresh: boolean) {
 		// A different caller's failure leaves a miss for this caller to handle.
 		await Promise.allSettled(items.map(({ key }) => inFlight.get(key)));
 	}
-	const pending = items.filter(({ key, text }) => !cache.items[key] || (refresh && cache.items[key].hash !== hashText(text)));
+	const pending = items.filter(({ key, text }) => {
+		const entry = cache.items[key];
+		if (!entry) return true;
+		if (!refresh) return false;
+		if (entry.hash !== hashText(text)) return true;
+		// Even an unchanged candidate supersedes a slower history check in this process.
+		cache.items[key] = { ...entry, checkedAt: Date.now() };
+		return false;
+	});
 	if (pending.length) await writeEmbeddings(pending);
 }
 
@@ -155,12 +177,35 @@ async function embed(items: EmbeddingItem[]) {
 	return new Map(items.map((item) => [item.key, cache.items[item.key].vector]));
 }
 
-// History has no text revision in the taste profile. Reuse the last known content hash and
-// vector across restarts, until candidate refresh or a change of model/dimensions.
-async function embedHistory<T>(titles: Map<string, T>, textsFor: (refs: T[]) => Promise<EmbeddingItem[]>) {
+// The taste profile has no English text revision. Check oldest entries first, including
+// legacy entries without a date. A failed check leaves the last usable vector intact.
+async function embedHistory<T>(titles: Map<string, T>, textsFor: (refs: T[]) => Promise<EmbeddingItem[]>, candidates: Set<string>) {
 	await loadCache([...titles.keys()]);
 	const missing = [...titles].filter(([key]) => !cache.items[key]).map(([, ref]) => ref);
 	if (missing.length) await embedPending(await textsFor(missing), false);
+
+	const now = Date.now();
+	const lastAttempt = (key: string) => attempted.get(cache.items[key]) ?? cache.items[key].checkedAt ?? 0;
+	const due = [...titles].filter(([key]) => {
+		const entry = cache.items[key];
+		if (!entry || candidates.has(key) || inFlight.has(key)) return false;
+		const checked = entry.checkedAt;
+		if (checked && checked <= now && now - checked < HISTORY_CHECK_INTERVAL_MS) return false;
+		return !attempted.has(entry) || now - lastAttempt(key) >= DAY_MS;
+	}).sort(([a], [b]) => lastAttempt(a) - lastAttempt(b)).slice(0, HISTORY_CHECK_LIMIT);
+	if (!due.length) return;
+	// Reserve before awaiting details. Back off on failures without recording a successful
+	// check, and skip a slow result if another lookup refreshed the key in the meantime.
+	const snapshot = new Map(due.map(([key]) => [key, cache.items[key]]));
+	for (const entry of snapshot.values()) attempted.set(entry, now);
+	try {
+		const texts = await textsFor(due.map(([, ref]) => ref));
+		const ready = texts.filter(({ key }) => cache.items[key] === snapshot.get(key) && !inFlight.has(key));
+		if (ready.length) await writeEmbeddings(ready);
+	}
+	catch (error) {
+		console.warn('[movie] History vector check failed:', error.message);
+	}
 }
 
 // Vectors already in the cache, without fetching anything (keys like 'movie:603').

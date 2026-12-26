@@ -1,4 +1,5 @@
-// Run from either revision's repo root with Node. Only the admin transport is simulated.
+// Run from either revision's repo root with Node. Append "legacy" after count and delay
+// to simulate vectors without a check date. Only the admin transport is simulated.
 const { createHash } = require('node:crypto');
 const { createRequire } = require('node:module');
 const { resolve } = require('node:path');
@@ -70,10 +71,12 @@ function fixture(ms = 0) {
 	const { embeddingText } = load('./services/movies/embeddings.ts');
 	const { withAiCaller } = load('./services/aiUsage.ts');
 	const { findSimilarHistory } = load('./services/movies/similar.ts');
-	function seed({ id, type }, value) {
+	function seed({ id, type }, value, checkedAt = Date.now()) {
 		const text = embeddingText(source(id), type);
 		const hash = createHash('sha1').update(text).digest('hex').slice(0, 16);
-		saved.set(prefix + type + ':' + id, { hash, vector: vector(value) });
+		const entry = { hash, vector: vector(value) };
+		if (checkedAt !== null) entry.checkedAt = checkedAt;
+		saved.set(prefix + type + ':' + id, entry);
 	}
 	function find(items, candidates) {
 		return withAiCaller({ platform: 'discord', id: 'fixture' }, () =>
@@ -83,16 +86,19 @@ function fixture(ms = 0) {
 	return { saved, reads, details, writes, charges, seed, find, mock };
 }
 
-async function benchmark(count, ms) {
+async function benchmark(count, ms, legacy) {
 	const { seed, find, details, reads, charges, writes } = fixture(ms);
 	const items = history(count);
 	const candidate = movie(count + 1);
-	for (const item of [...items, candidate]) seed(item, item.id / candidate.id);
+	for (const item of [...items, candidate]) {
+		seed(item, item.id / candidate.id, legacy ? null : Date.now());
+	}
 	for (const run of ['cold', 'warm']) {
 		const start = performance.now();
 		const result = await find(items, [candidate]);
 		console.log({
 			run,
+			legacy,
 			count,
 			ms,
 			elapsedMs: Math.round(performance.now() - start),
@@ -109,6 +115,6 @@ async function benchmark(count, ms) {
 
 if (require.main === module) {
 	const count = Number(process.argv[2] || 120);
-	benchmark(count, Number(process.argv[3] || 30));
+	benchmark(count, Number(process.argv[3] || 30), process.argv[4] === 'legacy');
 }
 module.exports = { fixture, history, movie, prefix, vector };
