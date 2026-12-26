@@ -268,16 +268,30 @@ test('the extra rung only follows an empty file, not a plain failure that comes 
 	assert.equal(repair.calls, 0);
 });
 
-test('a timeout after an empty file is reported as a timeout and is not held against the site or the link', async () => {
-	const state = createRepairState(Date.now);
+// Advance only once the operation is listening. Directory setup is real async I/O.
+function stallUntilDeadline(t) {
+	t.mock.timers.enable({ apis: ['setTimeout'] });
+	return () => new Promise((resolve, reject) => {
+		const signal = currentSignal();
+		assert.ok(signal, 'the operation runs under the budget signal');
+		t.mock.timers.tick(499);
+		assert.equal(signal.aborted, false);
+		signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+		t.mock.timers.tick(1);
+	});
+}
+
+test('a timeout after an empty file is reported as a timeout and is not held against the site or the link', async (t) => {
+	const state = createRepairState(clock);
 	const empty = rung('linkhub', throwEmpty);
-	const chain = chainOf([empty, hangingRung('local')], {
+	const local = rung('local', stallUntilDeadline(t));
+	const chain = chainOf([empty, local], {
 		state,
-		now: Date.now,
 		totalMs: 500,
 		minRemainingMs: 0,
 	});
 	await assert.rejects(chain(URL_A, dir, MAX), (error) => error.code === 'MEDIA_TIMEOUT');
+	assert.equal(local.calls, 1);
 	assert.equal(state.consecutiveFailures('YouTube'), 0);
 	assert.equal(state.isCoolingDown(normalizeUrlKey(URL_A)), false);
 });
@@ -470,18 +484,12 @@ test('normalizeUrlKey: the same content maps to one key, different content does 
 	assert.equal(normalizeUrlKey('not a url'), 'not a url');
 });
 
-test('a file check that hangs is cancelled by the budget: a timeout, no success, no cooldown', async () => {
-	const state = createRepairState(Date.now);
-	let sawSignal = false;
-	const stuckProbe = () => new Promise((resolve, reject) => {
-		const signal = currentSignal();
-		sawSignal = Boolean(signal);
-		if (signal.aborted) reject(signal.reason);
-		else signal.addEventListener('abort', () => reject(signal.reason));
-	});
-	const chain = chainOf([rung('local', good)], { state, now: Date.now, totalMs: 500, probe: stuckProbe });
+test('a file check that hangs is cancelled by the budget: a timeout, no success, no cooldown', async (t) => {
+	const state = createRepairState(clock);
+	const probe = t.mock.fn(stallUntilDeadline(t));
+	const chain = chainOf([rung('local', good)], { state, totalMs: 500, probe });
 	await assert.rejects(chain(URL_A, dir, MAX), (error) => error.code === 'MEDIA_TIMEOUT');
-	assert.equal(sawSignal, true, 'the file check runs under the budget signal');
+	assert.equal(probe.mock.callCount(), 1);
 	assert.equal(state.consecutiveFailures('YouTube'), 0);
 	assert.equal(state.isCoolingDown(normalizeUrlKey(URL_A)), false);
 });
