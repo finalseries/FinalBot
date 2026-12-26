@@ -104,9 +104,12 @@ test('the chart is a valid PNG with a bar per day', () => {
 	const length = png.readUInt32BE(png.indexOf('IDAT') - 4);
 	const lines = zlib.inflateSync(png.subarray(png.indexOf('IDAT') + 4, png.indexOf('IDAT') + 4 + length));
 	assert.equal(lines.length, 1001 * 500);
-	// The colour changes along a line through the middle of the upper bars: 13 bars, the first day is empty.
-	const line = lines.subarray(1001 * 190, 1001 * 191);
-	assert.equal(line.filter((color, x) => color === 3 && line[x - 1] !== 3).length, 13);
+	const bars = (y, color) => {
+		const line = lines.subarray(1001 * y, 1001 * (y + 1));
+		return line.filter((pixel, x) => pixel === color && line[x - 1] !== color).length;
+	};
+	assert.equal(bars(190, 3), 13);
+	assert.equal(bars(440, 4), 14);
 	for (const empty of [days.map((day) => ({ ...day, messages: 0, voiceSeconds: 0 })), days.slice(0, 1)]) assert.ok(drawDailyChart(empty).length);
 });
 

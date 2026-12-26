@@ -198,6 +198,6 @@ async function executeStats(interaction: Interaction) {
 	return replies[command](interaction, days);
 }
 
-const api = { executeStats, unavailable, formatChange, formatDuration, TOP_KINDS };
+const api = { executeStats, unavailable, formatChange, TOP_KINDS };
 module.exports = api;
 export type Api = typeof api;

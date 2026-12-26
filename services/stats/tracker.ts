@@ -102,10 +102,6 @@ async function readSize(guild: Guild) {
 	});
 }
 
-function watchedGuilds(client: Client) {
-	return [...client.guilds.cache.values()].filter((guild) => guild.available && isOn(guild.id));
-}
-
 const attempt = (what: string, work: () => unknown) =>
 	Promise.resolve().then(work).catch((error: Json) => console.warn(`[stats] ${what} failed:`, error.message));
 
@@ -114,7 +110,7 @@ function every(intervalMs: number, job: () => Promise<unknown>) {
 	let running: Promise<unknown> | null = null;
 	const run = async () => {
 		if (isShuttingDown()) return;
-		running ??= job().finally(() => {
+		running ??= attempt('Running a scheduled check', job).finally(() => {
 			running = null;
 		});
 		await running;
@@ -127,36 +123,40 @@ function startTracking(client: Client) {
 	const guarded = <T extends unknown[]>(what: string, handler: (...args: T) => unknown) => (...args: T) => {
 		attempt(what, () => handler(...args));
 	};
+	const forWatched = async (what: string, work: (guild: Guild) => unknown) => {
+		for (const guild of client.guilds.cache.values()) {
+			if (!guild.available) continue;
+			await attempt(what, () => isOn(guild.id) && work(guild));
+		}
+	};
 	client.on(Events.MessageCreate, guarded('Counting a message', onMessage));
 	client.on(Events.VoiceStateUpdate, guarded('Reading voice', onVoice));
 	if (membersIntent) {
-		client.on(Events.GuildMemberAdd, ({ guild }) => { if (isOn(guild.id)) collector.members(guild.id, { joins: 1 }); });
-		client.on(Events.GuildMemberRemove, ({ guild }) => { if (isOn(guild.id)) collector.members(guild.id, { leaves: 1 }); });
+		client.on(Events.GuildMemberAdd, guarded('Counting joins', ({ guild }: { guild: Guild }) => {
+			if (isOn(guild.id)) collector.members(guild.id, { joins: 1 });
+		}));
+		client.on(Events.GuildMemberRemove, guarded('Counting departures', ({ guild }: { guild: Guild }) => {
+			if (isOn(guild.id)) collector.members(guild.id, { leaves: 1 });
+		}));
 	}
 
 	const tick = every(TICK_MS, async () => {
-		for (const guild of watchedGuilds(client)) {
+		await forWatched('Reading voice and activities', (guild) => {
 			readVoice(guild);
 			if (presenceIntent) readActivities(guild);
-		}
+		});
 		await attempt('Storing the numbers', collector.flush);
 	});
-	const counters = every(COUNTER_MS, async () => {
-		for (const guild of watchedGuilds(client)) {
-			await attempt('Reading the member count', () => readSize(guild));
-			await attempt('Updating counters', () => updateCounters(guild, getStore().guildConfig(guild.id)!));
-		}
-	});
-	every(ROLE_MS, async () => {
-		for (const guild of watchedGuilds(client)) {
-			if (getStore().guildConfig(guild.id)!.roles.length) await attempt('Updating roles', () => updateRoles(guild));
-		}
-	});
+	const counters = every(COUNTER_MS, () => forWatched('Updating counters', async (guild) => {
+		await attempt('Reading the member count', () => readSize(guild));
+		await updateCounters(guild, getStore().guildConfig(guild.id)!);
+	}));
+	every(ROLE_MS, () => forWatched('Updating roles', async (guild) => {
+		if (getStore().guildConfig(guild.id)!.roles.length) await updateRoles(guild);
+	}));
 	tick().then(counters);
 
-	onShutdown('stop', () => {
-		for (const guild of watchedGuilds(client)) readVoice(guild);
-	});
+	onShutdown('stop', () => forWatched('Reading voice', readVoice));
 	onShutdown('flush', () => collector.flush());
 	return { tick };
 }

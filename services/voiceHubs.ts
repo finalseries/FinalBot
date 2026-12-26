@@ -1,4 +1,3 @@
-import type { Json } from './types.ts';
 const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { ChannelType, Events }: typeof import('discord.js') = require('discord.js');
@@ -10,6 +9,7 @@ const { ChannelType, Events }: typeof import('discord.js') = require('discord.js
 const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
 const STORE_PATH = path.join(DATA_DIR, 'voice-hubs.json');
 const EMPTY_DELETE_MS = 10 * 1000;
+const DELETE_RETRY_MS = 60 * 1000;
 
 type VoiceBasedChannel = import('discord.js').VoiceBasedChannel;
 
@@ -73,8 +73,8 @@ async function createHub(guild: import('discord.js').Guild, { name, parent }: { 
 }
 
 // Deletes a room once it has stayed empty for EMPTY_DELETE_MS; anyone joining meanwhile cancels it.
-function scheduleDelete(room: VoiceBasedChannel) {
-	if (deleteTimers.has(room.id)) return;
+function scheduleDelete(room: VoiceBasedChannel, delay = EMPTY_DELETE_MS) {
+	if (!rooms.has(room.id) || deleteTimers.has(room.id)) return;
 	deleteTimers.set(
 		room.id,
 		setTimeout(async () => {
@@ -85,11 +85,16 @@ function scheduleDelete(room: VoiceBasedChannel) {
 				return;
 			}
 			if (current.members.size > 0) return;
-			await current
-				.delete('Dynamic voice channel stayed empty')
-				.then(() => console.log(`[voice] Deleted empty room "${current.name}"`))
-				.catch((error: Json) => console.warn(`[voice] Could not delete room "${current.name}":`, error.message));
-		}, EMPTY_DELETE_MS),
+			try {
+				await current.delete('Dynamic voice channel stayed empty');
+				forget(room.id);
+				console.log(`[voice] Deleted empty room "${current.name}"`);
+			}
+			catch (error) {
+				console.warn(`[voice] Could not delete room "${current.name}":`, error.message);
+				if (!current.members.size) scheduleDelete(current, DELETE_RETRY_MS);
+			}
+		}, delay),
 	);
 }
 
@@ -105,6 +110,11 @@ async function openRoomFor(member: import('discord.js').GuildMember, hub: VoiceB
 	saveStore();
 	console.log(`[voice] Opened room "${room.name}" from hub "${hub.name}"`);
 
+	// Channel creation can finish after the member has moved elsewhere.
+	if (member.voice.channelId !== hub.id) {
+		scheduleDelete(room);
+		return;
+	}
 	try {
 		await member.voice.setChannel(room);
 	}
