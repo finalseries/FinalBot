@@ -165,10 +165,14 @@ async function main() {
 		await send('Network.setBlockedURLs', { urls: ['*/assets/overview-*'] });
 		await send('Page.navigate', { url: base });
 		await until('选择服务器');
-		await run('window.sameDocument = true');
+		await run(`window.sameDocument = true;
+			window.addEventListener('vite:preloadError', (event) => {
+				sessionStorage.setItem('smoke:preloadPrevented', String(event.defaultPrevented));
+			}, { once: true })`);
 		await run(`document.querySelector('a[href="${BUSY}"]').click()`);
 		await until('这个画面出错了');
 		if (await run('window.sameDocument')) problems.push('it did not load again');
+		if (await run('sessionStorage.getItem("smoke:preloadPrevented")') !== 'false') problems.push('the failed import did not propagate to React');
 		await picture('error');
 		await run('document.querySelector("header a").click()');
 		await until('选择服务器');
