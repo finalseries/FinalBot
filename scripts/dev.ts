@@ -145,6 +145,7 @@ function startXhsDownloader() {
 }
 
 async function main() {
+	if (lineOnly && !lineEnabled) throw new Error('--line-only requires LINE_CHANNEL_SECRET and LINE_CHANNEL_ACCESS_TOKEN.');
 	if (!process.env.XHS_API_URL) {
 		startXhsDownloader();
 	}
