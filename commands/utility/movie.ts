@@ -53,20 +53,7 @@ async function recommend(interaction: import('discord.js').ChatInputCommandInter
 		decade: interaction.options.getInteger('decade') ?? undefined,
 		maxRuntime: interaction.options.getInteger('max_runtime') ?? undefined,
 	};
-	try {
-		const { payload, pickId } = await picks.recommend(interaction.user.id, filters, (text: string) => interaction.editReply(text));
-		const message = await interaction.editReply(payload);
-		picks.rememberMessage(pickId, message);
-	}
-	catch (error) {
-		const text = picks.explain(error);
-		if (!text) {
-			console.warn('[movie] Recommend failed:', error.message);
-			await interaction.editReply('推荐失败了，请稍后再试。');
-			return;
-		}
-		await interaction.editReply(text);
-	}
+	await picks.replyWithPick(interaction, filters);
 }
 
 async function status(interaction: import('discord.js').ChatInputCommandInteraction) {

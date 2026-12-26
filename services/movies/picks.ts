@@ -8,12 +8,10 @@ const {
 	SectionBuilder,
 	SeparatorBuilder,
 	SeparatorSpacingSize,
-	StringSelectMenuBuilder,
-	StringSelectMenuOptionBuilder,
 	TextDisplayBuilder,
 	ThumbnailBuilder,
 }: typeof import('discord.js') = require('discord.js');
-const { movieRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
+const { createPicks, quotaLine, canPickAgain, errorKind }: import('../picks.ts').Api = require('../picks.ts');
 const { handleAskButton }: import('./ask.ts').Api = require('./ask.ts');
 const { aiEnabled }: import('./claude.ts').Api = require('./claude.ts');
 
@@ -29,8 +27,6 @@ type Filters = Record<string, Json>;
 type PickId = string | number;
 type Show = (text: string) => Promise<unknown>;
 
-const part = (value: string | number) => encodeURIComponent(value);
-
 // TMDB's movie genres, as /movie recommend's choices.
 const GENRES: [number, string][] = [
 	[28, '动作'], [12, '冒险'], [16, '动画'], [35, '喜剧'], [80, '犯罪'], [99, '纪录'], [18, '剧情'],
@@ -40,34 +36,16 @@ const GENRES: [number, string][] = [
 const DECADES = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 const MODE_LABELS: Record<string, string> = { comfort: '猜你喜欢', bridge: '跨出一步', explore: '开新坑', backfill: '补个评分' };
 
-// The filters each pick was asked with, so 换一部 keeps them (pickId → filters).
-const filtersByPick = new Map();
-
 const LIMIT_TEASES = [
 	'今天的次数和奖励次数都用完了，先挑一部看吧，明天再来 🎬',
 	'额度用完了。推荐不是无限刷的，去看片 👀',
 ];
 
-// The day's picks left, then the bonus picks (10 to start, never reset; the owner adds more with /owner bonus).
-function quotaLine(card: Json) {
-	const daily = card.remainingToday ?? 0;
-	const bonus = card.bonusLeft ?? 0;
-	if (daily > 0) return `今天还能换 ${daily} 次${bonus > 0 ? `，另有 ${bonus} 次奖励次数` : ''}`;
-	if (bonus > 0) return `今天的次数用完了，接下来用奖励次数（还有 ${bonus} 次）`;
-	return '今天的额度用完了';
-}
-
-const canPickAgain = (card: Json) => (card.remainingToday ?? 0) > 0 || (card.bonusLeft ?? 0) > 0;
 const UNRATED_TEASES = [
 	(title: string) => `看过了《${title}》却没评分？那我怎么知道你喜不喜欢 🥲 现在补一个：`,
 	(title: string) => `《${title}》看完不打分，下次推错可别怪我 😤 选个分数：`,
 	(title: string) => `Trakt 上《${title}》一片空白…证据呢 👀 给个分：`,
 ];
-
-function errorKind(error: Json) {
-	const match = /HTTP (\d+)(?::\s*(\w+))?/.exec(error?.message ?? '');
-	return match ? { status: Number(match[1]), code: match[2] } : null;
-}
 
 // Why a pick could not be made, as a sentence for the person (null for unexpected errors).
 function explain(error: Json) {
@@ -90,82 +68,8 @@ const STAGE_TEXT: Record<string, string> = {
 	pools: '⏳ 正在建候选池：舒适区 / 跨出一步 / 开新坑…',
 	card: '⏳ 正在挑片…',
 };
-const PROGRESS_INTERVAL_MS = 2500;
-// For promise chains whose failure doesn't matter (a status note that couldn't be updated).
 const ignore = () => undefined;
-
-// The pools may be built on the first call of the day; Discord lets a deferred reply wait 15 minutes.
-const PICK_TIMEOUT_MS = 300000;
-
-function requestPick(userId: string, filters: Filters, skip: PickId | null) {
-	return movieRequest('POST', `/picks/${part(userId)}`, { ...filters, ...(skip ? { skip } : {}) }, PICK_TIMEOUT_MS);
-}
-
-function listPicks(userId: string) {
-	return movieRequest('GET', `/picks/${part(userId)}`, undefined, 15000);
-}
-
-// A pick admin recorded while this side had already given up waiting: the newest unanswered one
-// from the last few minutes, as the card payload the reply needs. Null when there is none.
-async function recoverPick(userId: string, since: number) {
-	const listed = await listPicks(userId).catch(() => null);
-	const fresh = (listed?.picks ?? []).find((p: Json) => !p.action && p.card && p.shownAt && Date.parse(`${p.shownAt}Z`) >= since - 60000);
-	if (!fresh) return null;
-	return { ...fresh.card, pickId: fresh.pickId, mode: fresh.mode, reason: fresh.reason, remainingToday: listed.remainingToday, bonusLeft: listed.bonus };
-}
-
-function isTimeout(error: Json) {
-	return error?.name === 'TimeoutError' || /timeout|aborted/i.test(error?.message ?? '');
-}
-
-function requestProgress(userId: string) {
-	return movieRequest('GET', `/picks/${part(userId)}/progress`, undefined, 5000);
-}
-
-// Runs the pick while `show(text)` is called with the current stage every few seconds; the
-// pick's result (or error) is returned once it settles. Progress failures are ignored.
-async function pickWithProgress(userId: string, filters: Filters, skip: PickId | null, show: Show): Promise<Json> {
-	const started = Date.now();
-	const pending = requestPick(userId, filters, skip).catch(async (error) => {
-		// Admin may still have finished and recorded the pick after our wait ran out.
-		if (!isTimeout(error)) throw error;
-		const recovered = await recoverPick(userId, started);
-		if (!recovered) throw error;
-		console.warn(`[movie] Pick for ${userId} took longer than ${PICK_TIMEOUT_MS / 1000}s; recovered it from the pick list.`);
-		return recovered;
-	});
-	let settled = false;
-	const settle = () => {
-		settled = true;
-	};
-	pending.then(settle, settle);
-	let lastText = null;
-	while (!settled) {
-		await new Promise((resolve) => setTimeout(resolve, PROGRESS_INTERVAL_MS));
-		if (settled) break;
-		const stage = await requestProgress(userId).then((p) => p?.stage ?? null).catch(() => null);
-		const elapsed = Math.round((Date.now() - started) / 1000);
-		const text = `${STAGE_TEXT[stage] ?? STAGE_TEXT.card}${elapsed >= 10 ? ` (${elapsed} 秒)` : ''}`;
-		if (text !== lastText) {
-			lastText = text;
-			await show(text).catch(ignore);
-		}
-	}
-	return pending;
-}
-
-function markWant(userId: string, pickId: PickId) {
-	return movieRequest('POST', `/picks/${part(userId)}/${part(pickId)}/watchlist`, {});
-}
-
-function markWatched(userId: string, pickId: PickId, rating: number | null) {
-	return movieRequest('POST', `/picks/${part(userId)}/${part(pickId)}/watched`, rating == null ? {} : { rating });
-}
-
-// 删除评分: admin removes the rating (and the play 看过了 added) from Trakt and takes the refund back.
-function unrate(userId: string, pickId: PickId) {
-	return movieRequest('POST', `/picks/${part(userId)}/${part(pickId)}/unrate`, {});
-}
+const { saved, recommend, replyWithPick, rememberMessage, markWant, markWatched, unrate, ratingMenu, nextPick } = createPicks('movie', STAGE_TEXT, cardMessage, explain);
 
 function cardText(card: Json, filters: Filters) {
 	const meta = [
@@ -226,34 +130,6 @@ function cardMessage(card: Json, filters: Filters, userId: string, chosen: strin
 	return { content: '', embeds: [], components: [container], flags: MessageFlags.IsComponentsV2 as typeof MessageFlags.IsComponentsV2 };
 }
 
-// The pick and its message carry each other: the card is kept per message to redraw buttons.
-const cardsByPick = new Map();
-
-function remember(card: Json, filters: Filters) {
-	cardsByPick.set(card.pickId, card);
-	filtersByPick.set(card.pickId, filters);
-	// Picks are three a day; the maps stay small, but never let them grow for weeks.
-	if (cardsByPick.size > 500) {
-		const oldest = cardsByPick.keys().next().value;
-		cardsByPick.delete(oldest);
-		filtersByPick.delete(oldest);
-	}
-}
-
-// /movie recommend: resolves to the reply payload; `show(text)` updates the waiting message.
-async function recommend(userId: string, filters: Filters, show: Show) {
-	const card = await pickWithProgress(userId, filters, null, show);
-	remember(card, filters);
-	console.info(`[movie] Pick for ${userId}: ${card.mode} → ${card.title} (${card.tmdbId}), ${card.remainingToday} left today`);
-	return { payload: cardMessage(card, filters, userId), pickId: card.pickId };
-}
-
-// The card's own message, once the reply exists, so later answers can redraw its buttons.
-function rememberMessage(pickId: PickId, message: import('discord.js').Message) {
-	const card = cardsByPick.get(pickId);
-	if (card && message?.id) card.messageId = message.id;
-}
-
 // After a rating: what was written, whether the pick was given back, and the ways to change
 // one's mind. A rating the person had given earlier (result.own false) is theirs, not ours to
 // remove, and earns no refund.
@@ -276,23 +152,11 @@ function ratedMessage(title: string, rating: number | string, pickId: PickId, us
 	};
 }
 
-// The 1–10 menu, with a way out for a 看过了 pressed by mistake.
-function ratingMenu(pickId: PickId, userId: string) {
-	const menu = new StringSelectMenuBuilder()
-		.setCustomId(`pick:rate:${pickId}:${userId}`)
-		.setPlaceholder('选一个分数（1–10）')
-		.addOptions(...[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) => new StringSelectMenuOptionBuilder().setLabel(`${n} 分`).setValue(String(n)).setEmoji(n >= 8 ? '🌟' : n >= 6 ? '👍' : '😐')));
-	return [
-		new ActionRowBuilder<import('discord.js').StringSelectMenuBuilder>().addComponents(menu),
-		new ActionRowBuilder<import('discord.js').ButtonBuilder>().addComponents(new ButtonBuilder().setCustomId(`pick:cancelrate:${pickId}:${userId}`).setLabel('取消').setEmoji('✖️').setStyle(ButtonStyle.Secondary)),
-	];
-}
-
 // Buttons (pick:want / pick:seen / pick:next) and the rating menu (pick:rate).
 async function handlePickInteraction(interaction: import('discord.js').ButtonInteraction | import('discord.js').StringSelectMenuInteraction) {
 	const [, action, pickId, ownerId] = interaction.customId.split(':');
 	if (action === 'ask') {
-		const asked = cardsByPick.get(pickId);
+		const asked = saved.get(pickId)?.card;
 		if (!asked) {
 			await interaction.reply({ content: '这张卡片太旧了，找不到它的资料；再 `/movie recommend` 一次吧。', flags: MessageFlags.Ephemeral });
 			return;
@@ -304,32 +168,8 @@ async function handlePickInteraction(interaction: import('discord.js').ButtonInt
 		await interaction.reply({ content: '这是别人的推荐，用 `/movie recommend` 拿一部你自己的。', flags: MessageFlags.Ephemeral });
 		return;
 	}
-	const card = cardsByPick.get(pickId);
-	const filters = filtersByPick.get(pickId) ?? {};
-	if (action === 'next') {
-		await interaction.deferUpdate();
-		// The card stays; a private note shows the stages and is removed when the new card lands.
-		let note = null as import('discord.js').Message | null;
-		const show = async (text: string) => {
-			if (note) await interaction.webhook.editMessage(note.id, { content: text });
-			else note = await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral });
-		};
-		try {
-			const next = await pickWithProgress(ownerId, filters, pickId, show);
-			remember(next, filters);
-			rememberMessage(next.pickId, interaction.message);
-			console.info(`[movie] Next pick for ${ownerId}: ${next.mode} → ${next.title} (${next.tmdbId}), ${next.remainingToday} left today`);
-			await interaction.editReply(cardMessage(next, filters, ownerId));
-			if (note) await interaction.webhook.deleteMessage(note.id).catch(ignore);
-		}
-		catch (error) {
-			const text = explain(error);
-			if (!text) throw error;
-			if (note) await interaction.webhook.editMessage(note.id, { content: text });
-			else await interaction.followUp({ content: text, flags: MessageFlags.Ephemeral });
-		}
-		return;
-	}
+	const { card, filters = {} } = saved.get(pickId) ?? {};
+	if (action === 'next') return nextPick(interaction, ownerId, filters, pickId);
 	if (action === 'rateprompt') {
 		await interaction.reply({ content: `给《${card?.title ?? '这部'}》打个分：`, components: ratingMenu(pickId, ownerId) });
 		return;
@@ -415,6 +255,6 @@ async function handlePickInteraction(interaction: import('discord.js').ButtonInt
 	}
 }
 
-const api = { GENRES, DECADES, recommend, rememberMessage, explain, handlePickInteraction };
+const api = { GENRES, DECADES, recommend, replyWithPick, rememberMessage, explain, handlePickInteraction };
 module.exports = api;
 export type Api = typeof api;
