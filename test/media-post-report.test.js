@@ -33,7 +33,7 @@ require.cache[adminPath] = {
 	exports: { reportParse: (entry) => reports.push(entry), withLogSite: (site, fn) => fn() },
 };
 
-const { postMedia } = require('../services/mediaPost.ts');
+const { postMedia, finishActivePosts } = require('../services/mediaPost.ts');
 const { getFeature, resetFeatureForTests } = require('../services/botReport.ts');
 const { EmptyFileError } = require('../services/sites/video.ts');
 
@@ -220,6 +220,26 @@ test('when two downloads are already running, the "too busy" answer also shows t
 	});
 	release();
 	await Promise.all([first.promise, second.promise]);
+});
+
+test('shutdown waits for the final failure edit without replacing it or logging twice', async () => {
+	fakeMedia.impl = async () => { throw new Error('offline'); };
+	const started = Promise.withResolvers();
+	const edit = Promise.withResolvers();
+	const { promise } = run({ update: (payload) => {
+		started.resolve(payload);
+		return edit.promise;
+	} });
+	assert.match((await started.promise).content, /解析失败/);
+	let drained = false;
+	const drain = finishActivePosts(0).then(() => { drained = true; });
+	await new Promise((resolve) => setImmediate(resolve));
+	const premature = drained;
+	edit.resolve({ id: 'failure', channelId: 'c' });
+	await Promise.all([promise, drain]);
+	assert.equal(premature, false);
+	assert.equal(getFeature().store.findContextByMessage('failure')?.outcome, 'failed');
+	assert.deepEqual(reports.map((entry) => entry.error_message), ['offline']);
 });
 
 test('a Discord edit that returns nothing does not break posting', async () => {

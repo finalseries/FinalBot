@@ -7,6 +7,7 @@ const express: Json = require('express');
 const { middleware, messagingApi, HTTPFetchError }: typeof import('@line/bot-sdk') = require('@line/bot-sdk');
 const { extractMediaUrls, downloadMedia, findSupportedSite }: import('./services/media.ts').Api = require('./services/media.ts');
 const { setBusyProbe }: import('./services/sites/chain.ts').Api = require('./services/sites/chain.ts');
+const { attachmentNote }: import('./services/sites/download.ts').Api = require('./services/sites/download.ts');
 const { PUBLIC_MEDIA_DIR, publishFiles, startMediaCleanup }: import('./services/publicMedia.ts').Api = require('./services/publicMedia.ts');
 const {
 	adminApiEnabled,
@@ -60,22 +61,23 @@ function mediaUrl(urlPath: string) {
 
 // No link in the reply: the original message stays in the chat (LINE bots can't delete it),
 // and a link here would only add another preview.
-function formatText(media: DownloadedMedia) {
+function formatText(media: DownloadedMedia, attached: number) {
 	const text = media.text.length > MAX_TEXT_LENGTH ? `${media.text.slice(0, MAX_TEXT_LENGTH)}…` : media.text;
 	const body = [media.author, text].filter(Boolean).join('\n') || media.site;
-	return media.note ? `${body}\n（${media.note}）` : body;
+	const note = attachmentNote(media, attached);
+	return note ? `${body}\n（${note}）` : body;
 }
 
 // Downloads one link and turns it into LINE messages (author/text plus video/image).
 async function buildMessagesForUrl(url: string, limit: number) {
 	const media = await downloadMedia(url, MAX_MEDIA_BYTES, undefined, { allowLowQualityYouTube: true });
 	try {
-		const messages: LineMessage[] = [{ type: 'text', text: formatText(media) }];
 		const published = await publishFiles(media.files, limit - 1);
 		if (media.files.length && !published.length) {
 			throw Object.assign(new Error('No supported LINE attachment'), { userMessage: '档案格式或大小不符合 LINE 限制，请查看原链接' });
 		}
 		media.log.info(`published ${published.length} file(s) for LINE`);
+		const messages: LineMessage[] = [{ type: 'text', text: formatText(media, published.length) }];
 		for (const file of published) {
 			messages.push({
 				type: file.type,

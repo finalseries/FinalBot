@@ -60,6 +60,8 @@ export interface MediaStats {
 
 export interface MediaResult {
 	files: MediaFile[];
+	// Number of items before the download budget dropped any attachments.
+	totalFiles?: number;
 	author: string;
 	text: string;
 	compressed: boolean;

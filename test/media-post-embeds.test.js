@@ -282,6 +282,17 @@ test('discord.js MessagePayload serializes flags as numeric SUPPRESS_EMBEDS (4) 
 	}
 });
 
+test('a footer cannot displace the source link even at the Discord message limit', () => {
+	const sharer = '123456789012345678';
+	const overhead = `-# <@${sharer}> 分享 · <>`.length;
+	for (const size of [1998, 1999, 2000]) {
+		const url = X_ISSUE_URL.padEnd(size - overhead, 'a');
+		const caption = formatCaption({ text: '', compressed: true }, url, sharer);
+		assert.ok(caption.length <= 2000);
+		assert.equal(CAPTION_LINK_FOR_TESTS.exec(caption.split('\n')[0])?.[1], url);
+	}
+});
+
 test('the full caption stays under the limit without truncating its link, footer or a surrogate pair', () => {
 	const url = X_ISSUE_URL + '&tracking=' + 'a'.repeat(510);
 	const media = { author: 'Author', text: '🎬'.repeat(1500), compressed: true, note: 'preview' };

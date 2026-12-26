@@ -66,7 +66,10 @@ test('LINE reserves slots before loading and fits both links in a single five-me
 	assert.equal(busy(), false);
 	const { messages } = replies.find((entry) => entry.replyToken === 'a b');
 	assert.equal(messages[1].previewImageUrl, 'https://example.com/media/a-thumb');
-	assert.deepEqual(messages.map((part) => part.text ?? part.originalContentUrl.split('/').at(-1)), ['a', 'a', 'a', 'b', 'b']);
+	assert.deepEqual(messages.map((part) => part.text ?? part.originalContentUrl.split('/').at(-1)), [
+		'a\n（共 5 个媒体，只附上 2 个）', 'a', 'a',
+		'b\n（共 5 个媒体，只附上 1 个）', 'b',
+	]);
 	assert.deepEqual(Object.fromEntries(logs.map((entry) => [entry.url, entry.file_count ?? entry.result])), { a: 2, b: 1, c: 4, d: 'busy' });
 });
 

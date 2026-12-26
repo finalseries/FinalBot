@@ -23,6 +23,15 @@ test('LINE publishes only the supported files that fit the reply and image budge
 	assert.equal(file.previewUrlPath, file.urlPath);
 	assert.deepEqual(fs.readdirSync(path.dirname(dest)), ['d.png']);
 
+	await t.test('the caption counts published files after both download and reply limits', async () => {
+		const { attachFiles, attachmentNote } = require('../services/sites/download.ts');
+		const media = await attachFiles({ files: [] }, 4, root, 300, undefined, async (index) => image(`item-${index}.jpg`, 100));
+		assert.match(media.note, /只附上 3 个/);
+		const published = await publishFiles(media.files, 2);
+		assert.equal(attachmentNote(media, published.length), '共 4 个媒体，只附上 2 个');
+		assert.equal(attachmentNote({ files, note: 'preview' }, files.length), 'preview');
+	});
+
 	await t.test('large images use a separate preview of at most 1 MB', { skip: spawnSync('ffmpeg', ['-version']).status !== 0 && 'ffmpeg not installed' }, async () => {
 		const input = path.join(root, 'original.png');
 		const generated = spawnSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'color=size=1024x1024', '-frames:v', '1', '-compression_level', '0', input], { encoding: 'utf8' });

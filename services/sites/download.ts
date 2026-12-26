@@ -34,6 +34,14 @@ function imageExtension(contentType: string) {
 	return IMAGE_EXTENSIONS[contentType] ?? null;
 }
 
+// LINE can filter the downloaded files again for its own format and reply limits.
+function attachmentNote(media: MediaResult, attached: number) {
+	const total = media.totalFiles ?? media.files.length;
+	if (attached >= total) return media.note;
+	const reason = attached === media.files.length ? '受上传上限' : '';
+	return `共 ${total} 个媒体，${reason}只附上 ${attached} 个`;
+}
+
 // All sites share the upload budget. Only a lone video can be recompressed to fit.
 async function attachFiles(
 	result: MediaResult, count: number, dir: string, maxBytes: number, onStage: OnStage | undefined,
@@ -64,12 +72,16 @@ async function attachFiles(
 		result.files.push({ ...file, name: filePrefix + file.name });
 	}
 	if (!result.files.length) throw new Error('No media items fit the upload limit');
-	if (result.files.length < count) result.note = `共 ${count} 个媒体，受上传上限只附上 ${result.files.length} 个`;
+	if (result.files.length < count) {
+		result.totalFiles = count;
+		result.note = attachmentNote(result, result.files.length);
+	}
 	return result;
 }
 
 const api = {
 	attachFiles,
+	attachmentNote,
 	downloadToFile,
 	imageExtension,
 };
