@@ -26,6 +26,8 @@
 
 改完要交证据（`npm run check` = ESLint + 类型检查 + 测试、按改动范围追加的检查、不碰 `prd`、不另开第二个 bot）：见 `docs/verification.md`。
 
+本机检查在后台跑时，保留任务编号，用执行工具的完成通知或等待接口接回结果。收到通知就核对退出码和测试摘要，别先固定 `sleep` 再看日志。等待接口超时只表示还没拿到结果，继续等原任务，避免重复启动同一套检查。
+
 ## 公开库 PR 审查（`babysit-pr`）
 
 `finalseries/FinalBot` 是公开库。完整 CI 交给 GitHub Actions 免费云端（`.github/workflows/ci.yml`），**禁止接入 MSI 或其他自架 Runner**。
