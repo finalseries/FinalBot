@@ -46,6 +46,14 @@
 4. `git status`：确认只有预期档案。
 5. 工作分支每次推送都会跑 `secrets`，开 PR 后会同时跑 `ci`。未开 PR 时可在 Actions 页面手动运行 `ci`。推送 `develop`、`main` 或标签也会跑完整检查。确认 GitHub Actions 的 `ci`（同样三项，在 Linux、Node 22 上跑，含本机会跳过的 `test/ytdlp-stub.test.js`；另外建镜像，确认两个 bot 能启动）与 `secrets`（gitleaks）要全绿。Coolify 部署不等 CI，红了要马上修或回退。
 
+### CI 执行器与备用方式
+
+本库的 `ci` 首次运行时，代码检查、网页和 Docker 三项工作都用 Blacksmith（Ubuntu 26.04，4 vCPU）。来自其他仓库的 PR、在 fork 内运行的工作流和独立的 `secrets` 扫描都用 GitHub 托管的 `ubuntu-latest`。
+
+- Blacksmith 无法启动或排队太久时，取消该次运行，等它结束后选 **Re-run all jobs**。重跑会在 GitHub 上检查同一提交。选 **Re-run failed jobs** 时，只有重跑的工作换执行器。不会在测试失败时自动重试。
+- 手动运行一次时，在 **Actions → ci → Run workflow** 勾选 **Use GitHub-hosted runners for this run**。手动选择分支检查的是该分支的提交，PR 的合并结果请用上面的重跑方式验证。
+- 要持续停用 Blacksmith，在仓库的 **Settings → Secrets and variables → Actions → Variables** 把 `CI_USE_GITHUB_RUNNERS` 设为 `true`。删除该变量即可恢复默认。开关只影响新运行，已排队的工作仍需取消并重跑。
+
 ## 依改动范围追加（不必全跑）
 
 | 改动范围                                                 | 要交的证据                                                                                                                |
