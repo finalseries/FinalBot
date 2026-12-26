@@ -361,6 +361,18 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		return { dates, start, end: hourOf(now()) + 1 };
 	}
 
+	function counterTotal(guildId: string, stat: 'messages' | 'voiceSeconds', days: number, cache?: Map<string, number>) {
+		const { start, end } = period(days);
+		// A slow rename can span an hour boundary, a collector flush or a change to the exclusions.
+		const writes = one('SELECT total_changes() AS writes').writes;
+		const key = `${guildId}:${stat}:${start}:${end}:${writes}`;
+		const cached = cache?.get(key);
+		if (cached !== undefined) return cached;
+		const value = total(stat === 'messages' ? 'message' : 'voice', configOf(guildId), start, end);
+		cache?.set(key, value);
+		return value;
+	}
+
 	function memberNumbers(guildId: string, start: number, end: number) {
 		const scope = 'FROM member WHERE guild_id = ? AND hour >= ? AND hour < ?';
 		const size = (order: string) => one(`SELECT members ${scope} AND members IS NOT NULL ORDER BY hour ${order} LIMIT 1`, guildId, start, end)?.members ?? null;
@@ -484,7 +496,7 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		addApiKey, apiKeys, apiKeyGuild, removeApiKey, isPublicChannel,
 		isEnabled, enabledGuilds, isPrivate, guildConfig, turnOn, turnOff, ignore, deleteGuild, setPrivate,
 		addCounter, removeCounter, setRole, removeRole,
-		add, overview, heatmap, top, roleChanges, saveGrants,
+		add, counterTotal, overview, heatmap, top, roleChanges, saveGrants,
 		close: () => db.close(),
 	};
 }
