@@ -161,6 +161,6 @@ function formatBytes(bytes: number) {
 	return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-const api = { DEFAULT_SOURCE, parseTorrent, fetchTorrentMeta, formatBytes };
+const api = { parseTorrent, fetchTorrentMeta, formatBytes };
 module.exports = api;
 export type Api = typeof api;

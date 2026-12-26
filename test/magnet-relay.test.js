@@ -9,7 +9,6 @@ const {
 	createDeduper,
 	createPendingStore,
 	createState,
-	signRequest,
 	sendWebhook,
 	handleMagnetMessage,
 	handleMagnetButton,
@@ -137,9 +136,8 @@ test('webhook request carries a verifiable signature and the expected body', asy
 	assert.equal(init.headers['x-openbot-timestamp'], '1700000000');
 	const deliveryId = init.headers['x-openbot-delivery-id'];
 	assert.match(deliveryId, new RegExp(`^magnet-${HEX}-m1-[0-9a-f]{8}$`));
-	const expected = signRequest(SECRET, '1700000000', deliveryId, init.body);
+	const expected = require('node:crypto').createHmac('sha256', SECRET).update('1700000000.' + deliveryId + '.' + init.body).digest('hex');
 	assert.equal(init.headers['x-openbot-signature'], `sha256=${expected}`);
-	assert.match(expected, /^[0-9a-f]{64}$/);
 });
 
 test('retries inside one hand-off share a delivery id, separate hand-offs do not', async () => {
@@ -442,12 +440,16 @@ test('pending requests expire after the TTL and the store is capped', () => {
 	assert.equal(store.get(first), undefined);
 });
 
-test('a failing card reply does not throw', async () => {
+test('a failed card reply removes the pending request', async (t) => {
 	const message = fakeMessage(TORRENT_MAGNET);
 	message.reply = async () => {
 		throw new Error('missing permissions');
 	};
-	await handleMagnetMessage(message, config(), createState(), cacheHit());
+	const state = createState();
+	const remove = t.mock.method(state.pending, 'delete');
+	await handleMagnetMessage(message, config(), state, cacheHit());
+	assert.equal(remove.mock.callCount(), 1);
+	assert.equal(state.pending.get(remove.mock.calls[0].arguments[0]), undefined);
 });
 
 test('failed acknowledgement unlocks Confirm and a late Cancel cannot undo a hand-off', async () => {

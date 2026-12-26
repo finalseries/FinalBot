@@ -107,21 +107,25 @@ async function report(feature, { customId = 'fb:m:btn:m1', ...rest } = {}) {
 
 // ---------------------------------------------------------------- switched off by default
 
-test('without the webhook settings nothing is shown, stored or sent', async () => {
+test('disabled feedback explains stale interactions privately and never stores or sends a report', async () => {
 	const feature = makeFeature({ env: {} });
 	assert.equal(feature.config.enabled, false);
 	assert.deepEqual(feature.failureComponents(), []);
 	record(feature);
 	assert.equal(fs.existsSync(path.join(dir, FILE_NAME)), false, 'no data file is created');
-	for (const run of [
-		() => feature.handleButton(buttonOn()),
-		() => feature.handleContextMenu(menuOn()),
-		() => feature.handleCommand(slash({ url: YOUTUBE })),
-		() => feature.handleModalSubmit(submit({ customId: 'fb:m:btn:m1' })),
+	for (const [run, interaction] of [
+		[feature.handleButton, buttonOn()],
+		[feature.handleContextMenu, menuOn()],
+		[feature.handleCommand, slash({ url: YOUTUBE })],
+		[feature.handleModalSubmit, submit({ customId: 'fb:m:btn:m1' })],
 	]) {
-		const interaction = await run.call(null);
-		assert.equal(interaction, undefined);
+		await run(interaction);
+		assert.equal(interaction.replies.length, 1);
+		assert.match(text(interaction), /目前没有开启/);
+		assert.equal(interaction.replies[0].flags, 64);
+		assert.deepEqual(interaction.modals, []);
 	}
+	assert.equal(fs.existsSync(path.join(dir, FILE_NAME)), false);
 	assert.deepEqual(sent, []);
 });
 
@@ -1052,7 +1056,11 @@ test('old rows are dropped: contexts after 14 days, and the file never grows pas
 	assert.equal(store.stats().contexts, 5);
 	assert.equal(store.findContextByMessage('m0'), null);
 	assert.equal(store.findContextByMessage('m11').message_id, 'm11');
-	clock += 15 * DAY_MS;
+	clock += 14 * DAY_MS;
+	for (const reader of [store, createStore({ dir, now, log })]) {
+		assert.equal(reader.findContextByMessage('m11'), null);
+		assert.equal(reader.findRecentContext({ userId: 'u', urlKey: 'k', withinMs: 30 * DAY_MS }), null);
+	}
 	store.recordContext({ message_id: 'fresh', user_id: 'u', url_key: 'k' });
 	assert.equal(store.stats().contexts, 1);
 });

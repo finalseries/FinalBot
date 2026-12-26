@@ -35,7 +35,8 @@ test('parseTorrent rejects a torrent whose hash differs and malformed data', () 
 	assert.throws(() => parseTorrent(MULTI.buffer.subarray(0, 40), MULTI.infohash));
 	assert.throws(() => parseTorrent(Buffer.from('not bencode'), MULTI.infohash));
 	assert.throws(() => parseTorrent(Buffer.from('de'), MULTI.infohash), /info/);
-	assert.throws(() => parseTorrent(Buffer.from('l'.repeat(40)), MULTI.infohash));
+	const nested = makeTorrent({ length: 1, name: 'nested', value: Array.from({ length: 17 }).reduce((item) => [item], 1) });
+	assert.throws(() => parseTorrent(nested.buffer, nested.infohash), /malformed bencode/);
 });
 
 test('fetchTorrentMeta returns metadata from a matching cache response', async () => {
@@ -52,7 +53,7 @@ test('fetchTorrentMeta returns metadata from a matching cache response', async (
 
 test('fetchTorrentMeta returns null for misses, wrong torrents, oversize bodies and errors', async () => {
 	const respond = (build) => ({ fetchImpl: async () => build() });
-	assert.equal(await fetchTorrentMeta(MULTI.infohash, respond(() => new Response('nope', { status: 404 }))), null);
+	assert.equal(await fetchTorrentMeta(MULTI.infohash, respond(() => new Response(MULTI.buffer, { status: 404 }))), null);
 	assert.equal(await fetchTorrentMeta(MULTI.infohash, respond(() => new Response(SINGLE.buffer))), null);
 	assert.equal(await fetchTorrentMeta(MULTI.infohash, respond(() => new Response('<html>captcha</html>'))), null);
 	assert.equal(
