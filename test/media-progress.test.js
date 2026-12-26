@@ -262,4 +262,12 @@ test('distinct photo ids survive normalization and text or excess links prevent 
 	const text = source(`Look ${video}`);
 	await autoParseMessage(text);
 	assert.equal(text.events.includes('deleted'), false);
+	for (const content of [video + '<@123456789012345678>', Array(4).fill(video).join(' '), '<' + video + '><' + short + '>']) {
+		const original = source(content);
+		await autoParseMessage(original);
+		assert.equal(original.events.includes('deleted'), false, content);
+	}
+	const wrapped = source('<' + video + '>');
+	await autoParseMessage(wrapped);
+	assert.equal(wrapped.events.at(-1), 'deleted');
 });

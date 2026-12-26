@@ -261,17 +261,23 @@ async function handleMagnetButton(
 	}
 	if (entry.requesterId !== interaction.user.id) return true;
 
+	if (entry.busy) {
+		await interaction.deferUpdate();
+		return true;
+	}
 	if (action === 'no') {
 		state.pending.delete(token);
 		await interaction.update({ content: '❌ 已取消，没有转交', components: [] });
 		return true;
 	}
-	if (entry.busy) {
-		await interaction.deferUpdate();
-		return true;
-	}
 	entry.busy = true;
-	await interaction.deferUpdate();
+	try {
+		await interaction.deferUpdate();
+	}
+	catch (error) {
+		entry.busy = false;
+		throw error;
+	}
 	if (state.deduper.has(entry.infohash) || state.inflight.has(entry.infohash)) {
 		state.pending.delete(token);
 		await interaction.editReply({ content: '⏭️ 这个磁力刚处理过，已略过', components: [] });
@@ -295,18 +301,19 @@ async function handleMagnetButton(
 			},
 			options.send,
 		);
-		state.deduper.add(entry.infohash);
-		state.pending.delete(token);
-		await interaction.editReply({ content: '🧲 已转交，Hana 会加入 PikPak', components: [] });
 	}
 	catch (error) {
 		entry.busy = false;
 		console.warn(`Magnet hand-off failed for ${entry.infohash}: ${error.message}`);
 		await interaction.editReply({ content: '⚠️ 转交失败，可以再按一次确认，或稍后重试' });
+		return true;
 	}
 	finally {
 		state.inflight.delete(entry.infohash);
 	}
+	state.deduper.add(entry.infohash);
+	state.pending.delete(token);
+	await interaction.editReply({ content: '🧲 已转交，Hana 会加入 PikPak', components: [] });
 	return true;
 }
 

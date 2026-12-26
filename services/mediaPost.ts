@@ -151,7 +151,10 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 			...extra,
 		});
 
+	let interrupted = false;
 	const interrupt = () => {
+		interrupted = true;
+		activePosts.delete(interrupt);
 		logResult('failed', { error_message: 'interrupted: the bot restarted' });
 		return setStatus({
 			content: `${linkLine(url, sharerId)}\n🔄 bot 重新启动，这条没处理完，请稍后再贴一次`,
@@ -163,8 +166,10 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 	activeDownloads += 1;
 	let media: DownloadedMedia | undefined;
 	try {
-		media = await downloadMedia(url, maxBytes, (stage: MediaStage) => setStatus(STAGE_TEXT[stage]));
+		media = await downloadMedia(url, maxBytes, (stage: MediaStage) => interrupted ? undefined : setStatus(STAGE_TEXT[stage]));
+		if (interrupted) return false;
 		await setStatus('⬆️ 上传中…');
+		if (interrupted) return false;
 		media.log.info('uploading to Discord');
 		const sent = await update({
 			content: formatCaption(media, url, sharerId),
@@ -172,12 +177,15 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 			allowedMentions: NO_MENTIONS,
 			flags: SUPPRESS_EMBEDS,
 		});
+		if (interrupted) return false;
 		media.log.info('posted to Discord');
 		logResult('success', { file_count: media.files.length, compressed: Boolean(media.compressed) });
 		getFeature().recordResult({ message: sent, logContext, url, site, outcome: 'success', media });
 		return true;
 	}
 	catch (error) {
+		if (interrupted) return false;
+		activePosts.delete(interrupt);
 		// Download failures are already logged by downloadMedia; only the upload is left.
 		if (media) media.log.warn(`upload to Discord failed: ${error.message}`);
 		// EmptyFileError is tagged so empty downloads can be counted and alerted on separately.

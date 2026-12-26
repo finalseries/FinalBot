@@ -174,9 +174,9 @@ async function replyTop(interaction: GuildInteraction, days: number) {
 
 async function replyPrivacy(interaction: Interaction) {
 	const enabled = interaction.options.getBoolean('enabled', true);
-	getStore().setPrivate(interaction.user.id, enabled);
+	tracker.setPrivate(interaction.user.id, enabled);
 	await interaction.editReply(enabled
-		? '已开启隐私模式，在所有服务器生效：过去和以后的讯息数、语音时间只算进服务器总数，不再和你有关，也不会出现在排行里。活跃身分组会因此收回。已经合并的资料无法还原。'
+		? '已开启隐私模式，在所有服务器生效：过去和以后的讯息数、语音时间只算进服务器总数，不再和你有关，也不会出现在排行里。非永久的活跃身分组会因此收回。已经合并的资料无法还原。'
 		: '已关闭隐私模式，从现在起重新记录你的个人统计。');
 }
 

@@ -112,6 +112,11 @@ test('messages are counted without bots, system messages or content', async () =
 	client.emit(Events.MessageCreate, message({ guildId: '999' }));
 	client.emit(Events.MessageCreate, message({ author: { id: HIDDEN_USER, bot: false, displayName: 'Hidden', displayAvatarURL: () => null } }));
 	await new Promise((resolve) => setImmediate(resolve));
+	const privacy = fakeInteraction(guild, { sub: 'privacy', options: { enabled: false } });
+	privacy.user = { id: HIDDEN_USER };
+	await replies.executeStats(privacy);
+	assert.equal(getStore().isPrivate(HIDDEN_USER), false);
+	await new Promise((resolve) => setImmediate(resolve));
 	await tick();
 
 	assert.equal(getStore().overview(G, 7).messages, 3);

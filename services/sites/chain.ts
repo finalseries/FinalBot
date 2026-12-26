@@ -33,7 +33,7 @@ const COOLDOWN_MAX_ENTRIES = 200;
 
 // Query parameters that identify the content; everything else (tracking, share ids) is dropped
 // so the same link pasted twice maps to one key.
-const IDENTITY_PARAMS = ['v', 'p', 'id', 'story_fbid'];
+const IDENTITY_PARAMS = ['v', 'p', 'id', 'fbid', 'story_fbid'];
 
 function normalizeUrlKey(url: string) {
 	const youtubeId = youtubeVideoId(url);

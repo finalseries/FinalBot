@@ -464,3 +464,22 @@ test('a failing card reply does not throw', async () => {
 	};
 	await handleMagnetMessage(message, config(), createState(), cacheHit());
 });
+
+test('failed acknowledgement unlocks Confirm and a late Cancel cannot undo a hand-off', async () => {
+	const state = createState();
+	const message = fakeMessage(TORRENT_MAGNET);
+	const fetchImpl = fakeFetch([200]);
+	const options = { ...cacheHit(), send: { fetchImpl, wait: noWait } };
+	await handleMagnetMessage(message, config(), state, options);
+	const confirm = (overrides) => handleMagnetButton(fakeButton(buttonId(message, 0), ALLOWED, overrides), config(), state, options);
+	await assert.rejects(confirm({ deferUpdate: async () => { throw new Error('expired'); } }), /expired/);
+	const gate = Promise.withResolvers();
+	const sending = confirm({ deferUpdate: () => gate.promise, editReply: async () => { throw new Error('edit failed'); } });
+	const cancel = fakeButton(buttonId(message, 1));
+	await handleMagnetButton(cancel, config(), state, options);
+	gate.resolve();
+	await assert.rejects(sending, /edit failed/);
+	assert.equal(cancel.calls[0][0], 'defer');
+	assert.equal(fetchImpl.calls.length, 1);
+	assert.equal(state.deduper.has(TORRENT.infohash), true);
+});

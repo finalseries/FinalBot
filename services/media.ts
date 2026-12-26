@@ -103,7 +103,8 @@ function isOnlyMediaUrls(text: string | null | undefined) {
 		.split(/\s+/)
 		.filter(Boolean)
 		.map((token) => token.replace(/^<(.*)>$/, '$1'));
-	return tokens.length > 0 && tokens.every((token) => findSupportedSite(token));
+	return tokens.length > 0 && new Set(tokens).size === tokens.length &&
+		tokens.every((token) => /^https?:\/\/[^\s<>]+$/i.test(token) && findSupportedSite(token));
 }
 
 // Fetches a supported link into a fresh temp dir. Caller must call cleanup() when done, and can

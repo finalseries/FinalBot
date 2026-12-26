@@ -19,7 +19,7 @@ function listFeatures(env = process.env): Feature[] {
 		{ name: 'statistics: games and status', on: isTrue('STATS_PRESENCE_INTENT'), how: 'STATS_PRESENCE_INTENT=true and the Presence intent' },
 		{ name: 'link to the web page', on: all('WEB_PUBLIC_URL'), how: 'WEB_PUBLIC_URL' },
 		{ name: 'Xiaohongshu links', on: all('XHS_API_URL'), how: 'XHS_API_URL' },
-		{ name: 'exchange balances (/portfolio)', on: ['BINANCE', 'BYBIT', 'PIONEX'].some((name) => all(`${name}_API_KEY`, `${name}_SECRET`)), how: 'the read-only API key of an exchange, and GUILD_ID' },
+		{ name: 'exchange balances (/portfolio)', on: all('GUILD_ID') && ['BINANCE', 'BYBIT', 'PIONEX'].some((name) => all(`${name}_API_KEY`, `${name}_SECRET`)), how: 'the read-only API key of an exchange, and GUILD_ID' },
 	];
 }
 

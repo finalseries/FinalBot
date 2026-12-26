@@ -38,6 +38,7 @@ if (!channelSecret || !channelAccessToken || !publicUrl) {
 // LINE limits: videos are mp4 up to 200 MB, images JPEG/PNG up to 10 MB. 50 MB keeps NAS uploads sane.
 const MAX_MEDIA_BYTES = 50 * 1000 * 1000;
 const MAX_URLS_PER_MESSAGE = 2;
+const MAX_REPLY_MESSAGES = 5;
 const MAX_CONCURRENT_JOBS = 2;
 const MAX_TEXT_LENGTH = 1500;
 
@@ -66,13 +67,14 @@ function formatText(media: DownloadedMedia) {
 
 // Downloads one link and turns it into LINE messages (author/text plus video/image).
 // Resolves to { messages, fileCount, compressed }.
-async function buildMessagesForUrl(url: string) {
+async function buildMessagesForUrl(url: string, limit: number) {
 	const media = await downloadMedia(url, MAX_MEDIA_BYTES, undefined, { allowLowQualityYouTube: true });
 	try {
 		const messages: LineMessage[] = [{ type: 'text', text: formatText(media) }];
 		const published = await publishFiles(media.files);
 		media.log.info(`published ${published.length} file(s) for LINE`);
 		for (const file of published) {
+			if (messages.length === limit) break;
 			if (file.previewUrlPath) {
 				messages.push({
 					type: 'video',
@@ -88,7 +90,7 @@ async function buildMessagesForUrl(url: string) {
 				});
 			}
 		}
-		return { messages, fileCount: published.length, compressed: Boolean(media.compressed) };
+		return { messages, fileCount: messages.length - 1, compressed: Boolean(media.compressed) };
 	}
 	finally {
 		await media.cleanup();
@@ -189,22 +191,25 @@ async function handleEvent(event: Json) {
 		return;
 	}
 
-	// LINE can't edit messages, so the only progress hint is the loading animation (1:1 chats only).
-	if (event.source.type === 'user') {
-		await client
-			.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 })
-			.catch((error) => console.warn('LINE loading animation failed:', error.message));
-	}
-
 	activeJobs += 1;
 	const results: ParseResult[] = [];
 	try {
+		// LINE can't edit messages, so the only progress hint is the loading animation (1:1 chats only).
+		if (event.source.type === 'user') {
+			await client
+				.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 })
+				.catch((error) => console.warn('LINE loading animation failed:', error.message));
+		}
+
 		const messages: LineMessage[] = [];
 		for (const url of urls) {
 			const startedAt = Date.now();
 			const site = findSupportedSite(url)?.name;
 			try {
-				const built = await withLogSite(site, () => buildMessagesForUrl(url));
+				// Leave room for a caption and a file for each remaining link.
+				const remaining = urls.length - results.length - 1;
+				const limit = MAX_REPLY_MESSAGES - messages.length - 2 * remaining;
+				const built = await withLogSite(site, () => buildMessagesForUrl(url, limit));
 				messages.push(...built.messages);
 				results.push({
 					url,
@@ -222,8 +227,8 @@ async function handleEvent(event: Json) {
 		}
 		// A single reply carries at most 5 messages.
 		try {
-			await sendMessages(event, messages.slice(0, 5));
-			console.log(`LINE replied to ${event.source.type} with ${Math.min(messages.length, 5)} message(s)`);
+			await sendMessages(event, messages);
+			console.log(`LINE replied to ${event.source.type} with ${messages.length} message(s)`);
 		}
 		catch (error) {
 			// Nothing reached the chat, so even the links that downloaded count as failed.

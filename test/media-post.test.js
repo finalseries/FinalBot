@@ -172,6 +172,8 @@ test('a restart tells the chat about a link that is still being worked on', asyn
 	assert.match(reports[before].error_message, /interrupted/);
 	finish(new Error('killed'));
 	await posting;
+	assert.equal(reports.length, before + 1);
+	assert.match(edits.at(-1).content, /重新启动/);
 	const count = edits.length;
 	await finishActivePosts(0);
 	assert.equal(edits.length, count, 'a finished link is no longer tracked');

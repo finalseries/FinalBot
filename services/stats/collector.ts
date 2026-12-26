@@ -108,7 +108,13 @@ function createCollector({ save, now = Date.now }: { save: (batch: Batch) => voi
 		for (const kind of KINDS) rows[kind].clear();
 	}
 
-	return { message, voiceNow, activity, members, user, channel, forget, flush };
+	// Cut ongoing sessions before the store stops anonymizing the user.
+	function flushBeforePublic() {
+		for (const [guildId, { present }] of voice) voiceNow(guildId, present);
+		flush();
+	}
+
+	return { flushBeforePublic, message, voiceNow, activity, members, user, channel, forget, flush };
 }
 
 const api = { createCollector, VOICE };

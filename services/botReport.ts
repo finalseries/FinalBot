@@ -153,6 +153,7 @@ const IDENTITY_PARAMS = {
 	v: /^(?:[\w-]{11}|\d{1,25})$/,
 	p: /^\d{1,4}$/,
 	id: /^\d{1,25}$/,
+	fbid: /^\d{1,25}$/,
 	story_fbid: /^(?:\d{1,25}|pfbid[0-9A-Za-z]{10,80})$/,
 };
 
@@ -331,6 +332,7 @@ function createFeature(options: FeatureOptions = {}) {
 	// messages the bot has no record of. Keyed by person and message, bounded like the /report tokens.
 	const messageLinks = new Map<string, MessageLink & { at: number }>();
 	const inFlight = new Set<string>();
+	const delivering = new Set<Report['id']>();
 
 	function getStore(): ReportStore {
 		if (!store) store = createStore({ now });
@@ -399,6 +401,17 @@ function createFeature(options: FeatureOptions = {}) {
 	}
 
 	async function deliver(report: Report) {
+		if (delivering.has(report.id) || !['pending', 'failed'].includes(report.delivery.status)) return false;
+		delivering.add(report.id);
+		try {
+			return await sendReport(report);
+		}
+		finally {
+			delivering.delete(report.id);
+		}
+	}
+
+	async function sendReport(report: Report) {
 		const attempts = report.delivery.attempts;
 		const deliveryId = deliveryIdFor(config.deliveryPrefix ?? '', report.id, attempts);
 		getStore().setDelivery(report.id, { attempts: attempts + 1, last_at: now() });
@@ -631,7 +644,7 @@ function createFeature(options: FeatureOptions = {}) {
 
 			// A new ticket is sent at once; a merge only re-sends when the first delivery never arrived.
 			const report = outcome.report;
-			if (report.eligible && ['pending', 'failed'].includes(report.delivery.status)) await deliver(report);
+			if (report.eligible) await deliver(report);
 			return undefined;
 		}
 		finally {

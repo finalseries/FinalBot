@@ -1147,3 +1147,31 @@ test('2026-11-17 Facebook reel: the bot posted another reel\'s video; the report
 		['Facebook', 'wrong_media', 'https://www.facebook.com/reel/858979257261500', '7ec20716edda', 'm-1117', 'success', 15.027, null, 'linkhub'],
 	);
 });
+
+test('merged reports and pending retries share a single active delivery', async () => {
+	let calls = 0;
+	const gate = Promise.withResolvers();
+	const feature = makeFeature({ send: async () => {
+		calls++;
+		await gate.promise;
+		return ACCEPTED;
+	} });
+	record(feature);
+	const first = report(feature, { id: 'i1' });
+	await new Promise((resolve) => setImmediate(resolve));
+	const second = report(feature, { id: 'i2' });
+	const retry = feature.redeliverPending();
+	await new Promise((resolve) => setImmediate(resolve));
+	gate.resolve();
+	await Promise.all([first, second, retry]);
+	assert.equal(calls, 1);
+});
+
+test('Facebook photo ids distinguish reports without forwarding unrelated query data', async () => {
+	const feature = makeFeature();
+	for (const id of ['123', '456']) {
+		record(feature, { id, url: 'https://www.facebook.com/photo/?fbid=' + id + '&tracking=discard', site: 'Facebook' });
+		await report(feature, { id: 'i' + id, customId: 'fb:m:btn:' + id });
+	}
+	assert.deepEqual(sent.map(({ data }) => data.url), ['123', '456'].map((id) => 'https://www.facebook.com/photo?fbid=' + id));
+});

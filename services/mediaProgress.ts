@@ -37,12 +37,6 @@ function showProgress(message?: import('discord.js').Message | null) {
 	};
 }
 
-function mediaKey(channelId: string | null, url: string) {
-	// The retry key drops tracking fields, but Facebook photo links also need fbid.
-	const photoId = URL.parse(url)?.searchParams.get('fbid');
-	return JSON.stringify([channelId, normalizeUrlKey(url), photoId]);
-}
-
 // Claim the entire message before the first Discord request. Later links wait
 // their turn here, so a repost must not start them while the first one uploads.
 async function postMediaBatch(
@@ -54,7 +48,7 @@ async function postMediaBatch(
 ) {
 	const pending = new Map<string, string>();
 	for (const url of urls) {
-		const key = mediaKey(channelId, url);
+		const key = JSON.stringify([channelId, normalizeUrlKey(url)]);
 		if (inFlight.has(key)) continue;
 		inFlight.add(key);
 		pending.set(key, url);

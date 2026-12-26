@@ -7,7 +7,7 @@ require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
 // Require the necessary discord.js classes
 const cron: typeof import('node-cron') = require('node-cron');
 const { Client, Collection, Events, GatewayIntentBits, Partials }: typeof import('discord.js') = require('discord.js');
-const { getPortfolioSnapshot }: import('./services/portfolio.ts').Api = require('./services/portfolio.ts');
+const { getPortfolioSnapshot, portfolioEnabled }: import('./services/portfolio.ts').Api = require('./services/portfolio.ts');
 const { autoParseMessage, finishActivePosts }: import('./services/mediaPost.ts').Api = require('./services/mediaPost.ts');
 const { createChannelStore, shouldAutoParse }: import('./services/autoParseChannels.ts').Api = require('./services/autoParseChannels.ts');
 const { setupVoiceHubs }: import('./services/voiceHubs.ts').Api = require('./services/voiceHubs.ts');
@@ -98,7 +98,8 @@ function toAdminGroup(guild: import('discord.js').Guild) {
 
 async function reportPortfolioToAdmin() {
 	try {
-		await reportPortfolio(await getPortfolioSnapshot('all'));
+		const snapshot = await getPortfolioSnapshot('all');
+		if (snapshot.exchanges.length && !snapshot.failures.length) await reportPortfolio(snapshot);
 	}
 	catch (error) {
 		console.warn('Portfolio report to the admin failed:', error.message);
@@ -134,8 +135,10 @@ client.once(Events.ClientReady, async (readyClient) => {
 	if (adminApiEnabled) {
 		await syncGuildsToAdmin();
 		setInterval(syncGuildsToAdmin, ADMIN_SYNC_INTERVAL_MS).unref();
-		reportPortfolioToAdmin();
-		setInterval(reportPortfolioToAdmin, ADMIN_PORTFOLIO_INTERVAL_MS).unref();
+		if (portfolioEnabled()) {
+			reportPortfolioToAdmin();
+			setInterval(reportPortfolioToAdmin, ADMIN_PORTFOLIO_INTERVAL_MS).unref();
+		}
 		reportDependenciesToAdmin();
 		setInterval(reportDependenciesToAdmin, ADMIN_DEPENDENCY_INTERVAL_MS).unref();
 		startDotaNotifications(readyClient);
@@ -198,6 +201,7 @@ const routes = [
 ];
 client.on(Events.InteractionCreate, createInteractionHandler({
 	commands: client.commands,
+	guildId: process.env.GUILD_ID,
 	dispatch: host.dispatch,
 	routes,
 	onCommand: (interaction) => interaction.guildId && reportActivity('discord', interaction.guildId),

@@ -116,3 +116,14 @@ test('the scale ends on a round number at or above the highest value', () => {
 	assert.deepEqual(scaleFor(0, 1), { step: 1, top: 1 });
 	assert.deepEqual([0, 0.5, 500, 1500, 2e6].map(formatTick), ['0', '0.5', '500', '1.5K', '2M']);
 });
+
+test('ending privacy splits ongoing voice time across guilds without losing the session', () => {
+	const { collector, sent, clock } = setup();
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, [{ channelId: 'c', userId: 'u', state: 0 }]);
+	clock.at += 15000;
+	collector.flushBeforePublic();
+	clock.at += 30000;
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, []);
+	collector.flush();
+	assert.deepEqual(sent.map((batch) => batch.voice.map((row) => row.seconds)), [[15, 15], [30, 30]]);
+});
