@@ -352,6 +352,49 @@ test('counters are renamed only when the number changed, and forgotten with thei
 	assert.deepEqual(renames, ['成员：1,234', '1,840 则']);
 });
 
+test('one sum per metric and period per refresh, even for zero and different templates', async (t) => {
+	const guild = fakeGuild();
+	const store = getStore();
+	const overview = t.mock.method(store, 'overview');
+	const reads = t.mock.method(require('node:sqlite').StatementSync.prototype, 'get');
+	const sums = () => reads.mock.calls.filter((call) => /sum\(/i.test(call.this.sourceSQL)).length;
+	const counter = (channelId, kind, days, template = '{count}') => store.addCounter(G, { channelId, kind, days, template });
+	counter(TEXT, 'messages', 7);
+	counter(HIDDEN, 'voice_hours', 7);
+	counter(VOICE_ROOM, 'messages', 7, 'Total {count}');
+	counter(AFK, 'messages', 1);
+	add({ voice: [{ guildId: G, hour: now(), userId: ANN, channelId: VOICE_ROOM, state: 0, seconds: 5400 }] });
+	const refresh = () => counters.updateCounters(guild, store.guildConfig(G));
+	await refresh();
+	assert.equal(sums(), 3);
+	assert.deepEqual([TEXT, HIDDEN, VOICE_ROOM, AFK].map((id) => guild.channels.cache.get(id).name), ['0', '2', 'Total 0', '0']);
+	await refresh();
+	assert.equal(sums(), 6);
+	assert.equal(overview.mock.callCount(), 0);
+});
+
+test('a slow rename followed by a disconnect does not block later counters or hide new data', async (t) => {
+	const guild = fakeGuild();
+	const warn = t.mock.method(console, 'warn', () => undefined);
+	for (const channelId of [TEXT, HIDDEN]) getStore().addCounter(G, { channelId, kind: 'messages', template: '{count}', days: 7 });
+	add({ messages: [said(3)] });
+	const started = Promise.withResolvers();
+	const pending = Promise.withResolvers();
+	guild.channels.cache.get(TEXT).setName = (name) => {
+		started.resolve(name);
+		return pending.promise;
+	};
+	const updating = counters.updateCounters(guild, getStore().guildConfig(G));
+	assert.equal(await started.promise, '3');
+	assert.equal(guild.channels.cache.get(HIDDEN).name, 'staff');
+	add({ messages: [said(4)] });
+	pending.reject(new Error('disconnected'));
+	await updating;
+	assert.equal(warn.mock.callCount(), 1);
+	assert.equal(guild.channels.cache.get(HIDDEN).name, '7');
+	assert.equal(getStore().guildConfig(G).counters.length, 2);
+});
+
 test('a counter that was not saved leaves no channel behind', async () => {
 	let deleted = 0;
 	const guild = fakeGuild();

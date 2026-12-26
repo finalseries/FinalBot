@@ -59,6 +59,38 @@ test('days are local days, compared with the stretch before', (t) => {
 	assert.equal(london.local(hour(5)).date, '2026-12-23');
 });
 
+test('counter totals match the overview across local midnights, exclusions and private users', (t) => {
+	for (const [timeZone, hoursSinceMidnight] of [['Asia/Taipei', 12], ['Europe/London', 4]]) {
+		const { store, add, clock } = open(t, { timeZone });
+		const totals = new Map();
+		const read = (stat, days = 1) => store.counterTotal(G, stat, days, totals);
+		const check = (days, expected) => {
+			const overview = store.overview(G, days);
+			const actual = [read('messages', days), read('voiceSeconds', days)];
+			assert.deepEqual(actual, expected, timeZone);
+			assert.deepEqual(actual, [overview.messages, overview.voiceSeconds]);
+		};
+		check(1, [0, 0]);
+		store.setPrivate(ANN, true);
+		store.ignore(G, { channels: ['skip'], voice: VOICE.afk | VOICE.muted });
+		const ago = hoursSinceMidnight;
+		add({
+			messages: [message(2), message(4, { ago }), message(8, { ago: ago + 1 }), message(16, { channel: 'skip' }), message(32, { ago: -1 })],
+			voice: [
+				voice(11), voice(17, { ago }), voice(23, { ago: ago + 1 }), voice(41, { ago: -1 }),
+				voice(53, { state: VOICE.afk }), voice(61, { state: VOICE.muted | VOICE.alone }),
+				{ ...voice(73), channelId: 'skip' },
+			],
+		});
+		check(1, [6, 28]);
+		check(2, [14, 51]);
+		clock.at += 3600000;
+		check(1, [38, 69]);
+		store.ignore(G, { channels: [], voice: 0 });
+		check(1, [54, 256]);
+	}
+});
+
 test('days with 23 and 25 hours are whole days', () => {
 	const london = createCalendar('Europe/London');
 	const length = (date) => {
