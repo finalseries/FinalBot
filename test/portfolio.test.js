@@ -90,3 +90,16 @@ test('all skips exchanges without a full key pair', async (t) => {
 	assert.deepEqual(loads, ['binance']);
 	assert.deepEqual(snapshot.failures, []);
 });
+
+test('optional MSTR values distinguish missing data from real zeroes', async (t) => {
+	const { fetchMstrMnav, formatMstrMnav } = require('../services/mstr.ts');
+	let value = null;
+	t.mock.method(global, 'fetch', async (url) => Response.json(url.endsWith('mstrKpiData')
+		? [{ price: 200, priceVarPerc: value }]
+		: { results: { netBtcPerShareUsd: 100, btcHoldings: value, mNav: value } }));
+	for (value of [null, '', '  ']) {
+		assert.doesNotMatch(formatMstrMnav(await fetchMstrMnav()), /%|持有|官方 EV/);
+	}
+	value = 0;
+	assert.match(formatMstrMnav(await fetchMstrMnav()), /0[.]00%.*官方 EV 0[.]00x.*持有 0 BTC/s);
+});

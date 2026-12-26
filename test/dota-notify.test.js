@@ -57,7 +57,7 @@ test('a failed acknowledgement retries the admin request without a second DM', a
 	let retry, acknowledgements = 0;
 	t.mock.method(global, 'setInterval', (fn) => {
 		retry = fn;
-		return { unref() {} };
+		return { unref: () => undefined };
 	});
 	t.mock.method(global, 'fetch', async () => Response.json({ result: { data: { heroes: [] } } }));
 	t.mock.method(admin, 'dotaRequest', async (method) => {
