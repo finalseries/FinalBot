@@ -254,7 +254,6 @@ function rememberMessage(pickId: PickId, message: import('discord.js').Message) 
 	if (card && message?.id) card.messageId = message.id;
 }
 
-// After a rating is written: the confirmation plus a button to change it.
 // After a rating: what was written, whether the pick was given back, and the ways to change
 // one's mind. A rating the person had given earlier (result.own false) is theirs, not ours to
 // remove, and earns no refund.

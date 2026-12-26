@@ -74,7 +74,6 @@ async function post(path: string, body: unknown): Promise<Json> {
 	return result.ok ? result.data : null;
 }
 
-// group: { external_id, name, icon_url, member_count }
 
 // Every group the bot is in on this platform; ones missing from the list are marked as left.
 function syncGroups(platform: Platform, groups: AdminGroup[]) {
@@ -188,9 +187,6 @@ function flushLogs() {
 	return flushing;
 }
 
-// entry: { platform, source: 'auto' | 'command', group_external_id, user_external_id, user_name,
-//          url, site, result: 'success' | 'failed' | 'busy', error_message, duration_ms,
-//          file_count, compressed }
 // The admin rejects a whole batch if any field is over its column size, so clip them here.
 function reportParse(entry: ParseEntry) {
 	enqueueLog('parse', {
@@ -206,8 +202,6 @@ function withLogSite<T>(site: string | null | undefined, fn: () => T): T {
 	return logScope.run({ site: site ?? null }, fn);
 }
 
-// session: { guild_external_id, channel_external_id, channel_name, user_external_id, user_name, user_avatar_url,
-//            joined_at, joined_time_estimated, left_at, duration_seconds, end_reason: 'leave' | 'move' | 'restart' }
 function reportVoiceSession(session: VoiceSession) {
 	enqueueLog('voice', {
 		...session,

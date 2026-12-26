@@ -177,10 +177,6 @@ module.exports = {
 		.setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel),
 
 	async execute(interaction: import('discord.js').ChatInputCommandInteraction) {
-		if (!moviesEnabled) {
-			await interaction.reply({ content: '电影推荐还没有设定好（缺少 TMDB 或 Trakt 的 API key）。', flags: MessageFlags.Ephemeral });
-			return;
-		}
 		const subcommand = interaction.options.getSubcommand();
 		if (subcommand === 'profile') {
 			await profile(interaction);

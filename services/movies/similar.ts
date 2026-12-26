@@ -14,7 +14,6 @@ const DETAIL_CONCURRENCY = 4;
 
 const keyOf = (type: string, id: number) => `${type}:${id}`;
 
-// A title by TMDB type and id.
 interface TitleRef {
 	type: string;
 	id: number;

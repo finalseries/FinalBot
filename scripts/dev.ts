@@ -54,7 +54,6 @@ function start(name: string, command: string, args: string[], { env, onLine }: {
 		if (!shuttingDown) shutdown(1);
 	});
 	children.push(child);
-	return child;
 }
 
 const startedContainers = new Set<string>();

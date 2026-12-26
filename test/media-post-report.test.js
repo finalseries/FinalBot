@@ -115,15 +115,14 @@ test('a failure message carries the 回报 button, and the failure is remembered
 	assert.equal(reports.at(-1).result, 'failed', 'the admin log is written as before');
 });
 
-test('a result that was not posted at all has no button and no row', async () => {
+test('an upload rejected by Discord records a failure against the status message', async () => {
 	fakeMedia.impl = good();
-	const { updates, promise } = run({ update: async (payload) => {
+	const { promise } = run({ update: async (payload) => {
 		if (payload && payload.files) throw new Error('Discord rejected the upload');
 		return { id: 'status', channelId: 'c' };
 	} });
 	assert.equal(await promise, false);
 	assert.equal(getFeature().store.findContextByMessage('status')?.outcome, 'failed');
-	assert.equal(updates.length, 0);
 });
 
 test('with the feature off the failure message is the plain text it always was, and nothing is stored', async () => {

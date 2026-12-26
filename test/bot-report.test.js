@@ -480,7 +480,6 @@ test('each person gets 3 new tickets a day; merging does not count, the next day
 	assert.match(text(answers[3]), /你最近 24 小时已经回报了 3 次/);
 	assert.equal(sent.length, 3);
 
-	record(feature, { id: 'mX', userId: 'u9' });
 	const other = await report(feature, { customId: 'fb:m:btn:m1', id: 'i-other', userId: 'u2' });
 	assert.match(text(other), /已经有人回报过了/, 'a merge works even for a person who is not at the limit');
 	const stillLimited = await report(feature, { customId: 'fb:m:btn:m4', id: 'i-again', userId: 'u1' });

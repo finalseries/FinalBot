@@ -14,10 +14,6 @@ const { createJob, jobLogger, runInJob, formatMb }: import('./mediaLog.ts').Api 
 
 // Sites the bot will fetch from, each with its own fetcher. Add a site by adding an entry.
 // Only listed sites are accepted so arbitrary URLs (e.g. LAN addresses) are never requested.
-// Every fetcher is wrapped with withFallbackChain(): LinkHub (LINKHUB_API_URL) parses first, the
-// site's own parser is the fallback, and yt-dlp sites get one more run with different settings
-// (`alt`) when a file comes back empty. A fetcher receives (url, dir, maxBytes, onStage) and
-// returns { files, author, text, compressed, note? } — note is an optional line shown under the post.
 const fetchVideoAlt: SiteFetcher = (url: string, dir: string, maxBytes: number, onStage?: OnStage) =>
 	fetchVideo(url, dir, maxBytes, onStage, { strategy: 'alt' });
 const fetchYouTubeAlt: SiteFetcher = (url: string, dir: string, maxBytes: number, onStage?: OnStage, options?: FetchOptions) =>

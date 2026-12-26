@@ -1,6 +1,5 @@
 import type { Json } from '../types.ts';
 
-// Shapes of the movie features. Types only: Node strips this file to nothing at run time.
 
 export type MovieKind = 'now' | 'upcoming';
 export type CardType = MovieKind | 'reminder';

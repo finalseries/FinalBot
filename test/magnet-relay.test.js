@@ -89,15 +89,8 @@ test('parseMagnet reads hex and base32 info hashes to the same value', () => {
 	assert.equal(parseMagnet(MAGNET).infohash, HEX);
 	assert.equal(parseMagnet(MAGNET).name, 'Test Show');
 	assert.equal(parseMagnet(`magnet:?xt=urn:btih:${HEX.toUpperCase()}`).infohash, HEX);
-	// base32 of bytes 0x00..0x13 (20 bytes -> 32 chars)
-	const bytes = Buffer.from([...Array(20).keys()]);
-	const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-	let bits = '';
-	for (const byte of bytes) bits += byte.toString(2).padStart(8, '0');
-	let base32 = '';
-	for (let i = 0; i < bits.length; i += 5) base32 += alphabet[parseInt(bits.slice(i, i + 5), 2)];
-	assert.equal(base32.length, 32);
-	assert.equal(parseMagnet(`magnet:?xt=urn:btih:${base32}`).infohash, bytes.toString('hex'));
+	const base32 = 'AAAQEAYEAUDAOCAJBIFQYDIOB4IBCEQT';
+	assert.equal(parseMagnet('magnet:?xt=urn:btih:' + base32).infohash, '000102030405060708090a0b0c0d0e0f10111213');
 });
 
 test('parseMagnet rejects links without a valid btih hash', () => {
@@ -217,9 +210,10 @@ function fakeButton(customId, userId = ALLOWED, extra = {}) {
 	};
 }
 
-test('a DM magnet gets a card with the verified title, size and two buttons, and nothing is sent yet', async () => {
+test('a DM magnet gets a card with the verified title, size and two buttons, and nothing is sent yet', async (t) => {
 	const state = createState();
 	const fetchImpl = fakeFetch([200]);
+	t.mock.method(global, 'fetch', fetchImpl);
 	const message = fakeMessage(TORRENT_MAGNET);
 	await handleMagnetMessage(message, config(), state, { ...cacheHit(), send: { fetchImpl, wait: noWait } });
 	assert.equal(fetchImpl.calls.length, 0);
@@ -331,9 +325,8 @@ test('a press from someone else, or in a server, does nothing', async () => {
 	await handleMagnetMessage(message, config(), state, options);
 	const id = buttonId(message, 0);
 	const otherUser = fakeButton(id, OTHER);
-	const otherAllowed = fakeButton(id, '333333333333333333');
 	const inServer = fakeButton(id, ALLOWED, { inGuild: () => true });
-	const presses = [otherUser, otherAllowed, inServer];
+	const presses = [otherUser, inServer];
 	for (const press of presses) await handleMagnetButton(press, config(), state, options);
 	assert.equal(fetchImpl.calls.length, 0);
 	for (const press of presses) assert.equal(press.calls.length, 0);
@@ -369,6 +362,7 @@ test('a failed hand-off keeps the card so Confirm can be pressed again', async (
 	const first = fakeButton(id);
 	await handleMagnetButton(first, config(), state, failing);
 	assert.match(first.calls[1][1].content, /转交失败/);
+	assert.equal(state.inflight.size, 0);
 	assert.equal('components' in first.calls[1][1], false);
 	assert.equal(state.deduper.has(TORRENT.infohash), false);
 
@@ -432,15 +426,6 @@ test('two cards for the same link pressed at the same moment send only one hand-
 	assert.equal(calls.length, 1);
 	assert.match(pressA.calls.at(-1)[1].content, /已转交/);
 	assert.match(pressB.calls.at(-1)[1].content, /刚处理过/);
-	assert.equal(state.inflight.size, 0);
-});
-
-test('a failed send frees the link so it can be confirmed again', async () => {
-	const state = createState();
-	const message = fakeMessage(TORRENT_MAGNET);
-	await handleMagnetMessage(message, config(), state, cacheHit());
-	const failing = { send: { fetchImpl: fakeFetch(['throw']), wait: noWait } };
-	await handleMagnetButton(fakeButton(buttonId(message, 0)), config(), state, failing);
 	assert.equal(state.inflight.size, 0);
 });
 

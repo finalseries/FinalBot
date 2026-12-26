@@ -4,7 +4,6 @@ require('./services/env.ts');
 // behind Cloudflare take longer to connect (OpenDota about 280 ms), which failed every attempt.
 require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
 
-// Require the necessary discord.js classes
 const cron: typeof import('node-cron') = require('node-cron');
 const { Client, Collection, Events, GatewayIntentBits, Partials }: typeof import('discord.js') = require('discord.js');
 const { getPortfolioSnapshot, portfolioEnabled }: import('./services/portfolio.ts').Api = require('./services/portfolio.ts');
@@ -76,7 +75,6 @@ for (const intent of host.intents) {
 	if (!clientIntents.includes(intent)) clientIntents.push(intent);
 }
 
-// Create a new client instance
 const client = new Client({
 	intents: clientIntents,
 	partials: clientPartials,
@@ -121,7 +119,6 @@ async function syncGuildsToAdmin() {
 	if (synced) console.log(`Synced ${synced.length} servers to the admin.`);
 }
 
-// When the client is ready, run this code (only once).
 // The distinction between `client: Client<boolean>` and `readyClient: Client<true>` is important for TypeScript developers.
 // It makes some properties non-nullable.
 client.once(Events.ClientReady, async (readyClient) => {
@@ -129,7 +126,6 @@ client.once(Events.ClientReady, async (readyClient) => {
 	syncCommands({ rest: readyClient.rest, clientId: readyClient.application.id, guildId: process.env.GUILD_ID || undefined, commands });
 	for (const line of describeFeatures()) console.log(line);
 	if (mediaAutoDownloadEnabled) {
-		console.log('Media link auto-download is enabled.');
 		console.log(`Media link auto-parse: ${client.autoParseChannels.size} subscribed channel(s).`);
 	}
 	if (adminApiEnabled) {
@@ -217,7 +213,6 @@ onShutdown('disconnect', () => {
 });
 
 if (!process.env.TOKEN) console.error('TOKEN is not set. Copy .env.example to .env and fill it in (see README).');
-// Log in to Discord with your client's token
 client.login(process.env.TOKEN).catch((error) => {
 	console.error('Could not log in to Discord:', error);
 	shutdown('login failed', 1);

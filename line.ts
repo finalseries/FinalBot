@@ -66,7 +66,6 @@ function formatText(media: DownloadedMedia) {
 }
 
 // Downloads one link and turns it into LINE messages (author/text plus video/image).
-// Resolves to { messages, fileCount, compressed }.
 async function buildMessagesForUrl(url: string, limit: number) {
 	const media = await downloadMedia(url, MAX_MEDIA_BYTES, undefined, { allowLowQualityYouTube: true });
 	try {
@@ -156,7 +155,6 @@ async function loadUserName(source: Json) {
 	return userNames.get(userId);
 }
 
-// results: [{ url, result, error_message?, duration_ms?, file_count?, compressed? }]
 async function reportParses(source: Json, results: ParseResult[]) {
 	const userName = await loadUserName(source);
 	for (const entry of results) {

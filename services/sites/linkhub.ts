@@ -12,8 +12,7 @@ const { mediaLog, formatMb }: import('../mediaLog.ts').Api = require('../mediaLo
 
 // LinkHub (../LinkHub) is the parsing aggregator: it routes a link across several open-source
 // parsers (yt-dlp, cobalt, XHS-Downloader, ...) and returns post metadata plus media links.
-// The bot still downloads, compresses and uploads itself. Every fetcher in media.ts is wrapped
-// with withFallbackChain() (chain.ts): LinkHub first, the site's own parser as fallback.
+// The bot still downloads, compresses and uploads itself.
 const API_URL = (process.env.LINKHUB_API_URL ?? '').replace(/\/+$/, '');
 const API_KEY = process.env.LINKHUB_API_KEY ?? '';
 const PARSE_TIMEOUT_MS = 60 * 1000;

@@ -104,14 +104,7 @@ test('formatCaption wraps only the top source link and preserves post text bound
 	assert.equal(lines[0], `-# <@123456789012345678> 分享 · <${X_ISSUE_URL}>`);
 	assert.equal(CAPTION_LINK_FOR_TESTS.exec(lines[0])?.[1], X_ISSUE_URL);
 	assert.equal(lines[1], '**Author @a**');
-	assert.ok(caption.includes('https://t.co/ZkFcjFjEq7'));
-	assert.ok(caption.includes('https://example.com/news，无空格中文'));
-	assert.ok(caption.includes('<https://example.com/wrapped>'));
-	assert.equal(caption.includes('<<https://'), false, 'must not double-wrap existing angle brackets');
-	assert.ok(caption.includes('[label](https://example.com/md)'));
-	assert.ok(caption.includes('[wrapped](<https://example.com/md2>)'));
-	assert.ok(caption.includes('`https://t.co/in-code`'));
-	assert.ok(caption.includes('```\nhttps://example.com/in-block\n```'));
+	assert.equal(lines.slice(2).join('\n'), text);
 });
 
 test('/x suppresses Discord auto-embeds on both initial reply and final media edit with t.co link', async () => {

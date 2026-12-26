@@ -128,7 +128,6 @@ test('member readings keep the last size of the hour and add up who came and wen
 	add({ members: [{ ...at, members: 11, online: 4, joins: 1 }] });
 	add({ members: [{ ...at, joins: 2 }] });
 	assert.deepEqual(store.overview(G, 7).members, { count: 11, change: 1, onlineAverage: 3, onlinePeak: 4, joins: 3, leaves: null });
-	assert.equal(store.overview(G, 7).members.count, 11);
 });
 
 test('private people stay in the totals only', (t) => {

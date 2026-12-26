@@ -2,7 +2,6 @@ const {
 	SlashCommandBuilder,
 	ApplicationIntegrationType,
 	InteractionContextType,
-	MessageFlags,
 }: typeof import('discord.js') = require('discord.js');
 const { moviesEnabled }: import('../../services/movies/recommender.ts').Api = require('../../services/movies/recommender.ts');
 const picks: import('../../services/anime/picks.ts').Api = require('../../services/anime/picks.ts');
@@ -54,10 +53,6 @@ module.exports = {
 		.setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel),
 
 	async execute(interaction: import('discord.js').ChatInputCommandInteraction) {
-		if (!moviesEnabled) {
-			await interaction.reply({ content: '推荐还没有设定好（缺少 TMDB 或 Trakt 的 API key）。', flags: MessageFlags.Ephemeral });
-			return;
-		}
 		// Public on purpose: the card and its buttons stay in the channel, like /movie recommend.
 		await interaction.deferReply();
 		await recommend(interaction);

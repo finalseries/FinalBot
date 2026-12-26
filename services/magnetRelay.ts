@@ -6,7 +6,7 @@ const crypto: typeof import('node:crypto') = require('node:crypto');
 // through a signed webhook; an OpenBot agent adds it to PikPak (the bot never holds PikPak
 // credentials). Best-effort: a failure is reported to the user and never affects anything else.
 const { fetchTorrentMeta, formatBytes }: import('./magnetMeta.ts').Api = require('./magnetMeta.ts');
-const { signRequest, postSigned }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
+const { signRequest, postSigned, isHttpUrl }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
 
 const EVENT_TYPE = 'bot.magnet_request';
 const DEDUPE_WINDOW_MS = 30 * 60 * 1000;
@@ -20,15 +20,6 @@ const MAX_MAGNETS_PER_MESSAGE = 5;
 const MAX_MAGNET_LENGTH = 4096;
 const MAGNET_PATTERN = /magnet:\?[^\s<>]+/gi;
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-function isHttpUrl(value: unknown) {
-	try {
-		return ['http:', 'https:'].includes(new URL(value as string).protocol);
-	}
-	catch {
-		return false;
-	}
-}
 
 // The feature is on only when the allowed users (MAGNET_USER_IDS, comma separated), the webhook URL and the signing secret are all set.
 function loadConfig(env = process.env) {
@@ -88,7 +79,6 @@ interface Magnet {
 type Config = ReturnType<typeof loadConfig>;
 type State = ReturnType<typeof createState>;
 
-// A request waiting for its button.
 interface PendingRequest extends Magnet {
 	sizeBytes: number | null;
 	fileCount: number | null;

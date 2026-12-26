@@ -56,7 +56,6 @@ function fakeGuild(extra = {}) {
 	const channel = (id, name, open) => guild.channels.cache.set(id, {
 		id, name, guildId: G, guild, isThread: () => false,
 		permissionsFor: (who) => (open || who !== guild.roles.everyone ? all : none),
-		async setName(value) { this.name = value; },
 	});
 	channel(TEXT, 'general', true);
 	channel(HIDDEN, 'staff', false);

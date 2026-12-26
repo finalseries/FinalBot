@@ -272,8 +272,6 @@ function createFallbackChain({
 	};
 }
 
-// The rungs of one site: LinkHub first (when configured), then the site's own parser, then
-// (yt-dlp sites only) the parser again with a different strategy after an empty file.
 // `first` puts one more rung ahead of LinkHub, for a site where LinkHub is known to return the
 // wrong media (Facebook: Cobalt picks another reel from the page). That rung must fail when it has
 // no video, not settle for a preview, or LinkHub would never get its turn.
@@ -287,7 +285,6 @@ function buildRungs(local: SiteFetcher, { alt, first }: { alt?: SiteFetcher; fir
 	return rungs;
 }
 
-// Replaces the old withLinkHub().
 function withFallbackChain(local: SiteFetcher, { site, alt, first }: { site: string; alt?: SiteFetcher; first?: SiteFetcher } = {} as { site: string }) {
 	return createFallbackChain({ site, rungs: buildRungs(local, { alt, first }) });
 }
