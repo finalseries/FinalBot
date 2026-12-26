@@ -362,6 +362,7 @@ async function runDaily(client: import('discord.js').Client) {
 async function runNow(client: import('discord.js').Client, userId: string) {
 	const subscriber = await store.getSubscriber(userId);
 	if (!subscriber) throw new Error('Movie subscription is no longer active.');
+	if (running.has(userId)) return null;
 	return runGuarded(client, { userId, ...(subscriber as Omit<Subscriber, 'userId'>) }, await loadRegion(subscriber.region), 'command');
 }
 
