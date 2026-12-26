@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createStore } = require('../services/stats/store.ts');
+const { VOICE } = require('../services/stats/collector.ts');
 const { createApi, readKeys } = require('../services/web/api.ts');
 const { createWebApp } = require('../services/web/app.ts');
 const { createDirectory } = require('../services/web/directory.ts');
@@ -86,11 +87,13 @@ test('a server\'s own key opens that server only, until it is removed', async (t
 	const { get, store } = await start(t, { keys: [] });
 	const key = `fb_${'a'.repeat(43)}`;
 	store.addApiKey(GUILD, { key, name: 'site', createdBy: MANAGER });
+	const candidates = t.mock.method(store, 'userGuildCandidates');
 	assert.equal((await get('/', key)).body.guilds, 1);
 	assert.deepEqual((await get('/guilds', key)).body.map(({ id }) => id), [GUILD]);
 	assert.equal((await get(`/guilds/${GUILD}/overview`, key)).body.messages, 10);
 	assert.equal((await get(`/guilds/${OTHER}/overview`, key)).status, 404);
 	assert.deepEqual((await get(`/users/${MEMBER}`, key)).body.guilds.map((one) => one.guild.id), [GUILD]);
+	assert.equal(candidates.mock.callCount(), 0);
 	assert.equal((await get(`/guilds/${GUILD}/overview?viewer=${MEMBER}`, key)).status, 404);
 	// Naming the owner as the viewer must not uncover channels that whoever made the key may not see.
 	const rows = (await get(`/guilds/${GUILD}/top/message_channels?viewer=${OWNER}`, key)).body;
@@ -215,6 +218,47 @@ test('one person: their servers, and nothing about somebody in privacy mode', as
 	assert.deepEqual([refused.status, refused.body], [404, { error: 'privateUser' }]);
 });
 
+test('a person with no activity skips overviews and can appear on the next request', async (t) => {
+	const { get, asked, store } = await start(t);
+	const overview = t.mock.method(store, 'overview');
+	const candidates = t.mock.method(store, 'userGuildCandidates');
+	await get(`/users/${SHY}`);
+	assert.equal(candidates.mock.callCount(), 0);
+	const url = `/users/${ADMIN}`;
+	assert.deepEqual((await get(url)).body, { id: ADMIN, private: false, guilds: [] });
+	assert.equal(overview.mock.callCount(), 0);
+	assert.deepEqual(asked, []);
+
+	const hour = Math.floor(Date.now() / 3600000);
+	const row = { userId: ADMIN, channelId: OPEN, hour };
+	store.ignore(OTHER, { channels: [OPEN] });
+	store.turnOn(OFF);
+	store.add({
+		messages: [GUILD, OTHER, OFF].map((guildId) => ({ ...row, guildId, count: 1 })),
+		voice: [{ ...row, guildId: OTHER, channelId: HIDDEN, state: VOICE.afk, seconds: 30 }],
+		activities: [], members: [], users: [], channels: [],
+	});
+	store.turnOff(OFF);
+	const { body } = await get(url);
+	assert.deepEqual(overview.mock.calls.map(({ arguments: [id] }) => id), [GUILD, OTHER]);
+	assert.deepEqual(body.guilds.map((one) => [one.guild.id, one.messages, one.ranks.messages]), [[GUILD, 1, 3]]);
+	assert.deepEqual(asked, [`/guilds/${GUILD}`]);
+});
+
+test('voice alone qualifies and a slow directory does not change server order', async (t) => {
+	const { get, store } = await start(t, { discord: async (route) => {
+		if (route === `/guilds/${GUILD}`) await new Promise((resolve) => setImmediate(resolve));
+		return guild(route.split('/')[2], 'Test');
+	} });
+	const hour = Math.floor(Date.now() / 3600000);
+	store.add({
+		voice: [{ guildId: OTHER, channelId: OPEN, userId: MEMBER, hour, state: 0, seconds: 30 }],
+		messages: [], activities: [], members: [], users: [], channels: [],
+	});
+	const { body } = await get(`/users/${MEMBER}`);
+	assert.deepEqual(body.guilds.map((one) => [one.guild.id, one.messages, one.voiceSeconds, one.ranks.voice]), [[GUILD, 5, 60, 1], [OTHER, 0, 30, 1]]);
+});
+
 test('settings of this server only', async (t) => {
 	const { get, dataDir, store } = await start(t);
 	const empty = (await get(`/guilds/${GUILD}/settings`)).body;
@@ -235,6 +279,8 @@ test('when Discord is down the answer says so, and the next request asks again',
 	} });
 	const failed = await get(`/guilds/${GUILD}`);
 	assert.deepEqual([failed.status, failed.body], [502, { error: 'unavailable' }]);
+	assert.equal((await get(`/users/${MEMBER}`)).status, 502);
 	down = false;
+	assert.equal((await get(`/users/${MEMBER}`)).body.guilds.length, 1);
 	assert.equal((await get(`/guilds/${GUILD}`)).status, 200);
 });

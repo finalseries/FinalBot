@@ -16,7 +16,7 @@ import type { Directory, GuildInfo } from './directory.ts';
 // makes one on the web page, which opens that server. With ?viewer= a program lets the bot decide
 // what that Discord user may see.
 
-type Numbers = Pick<Store, 'apiKeyGuild' | 'enabledGuilds' | 'guildConfig' | 'overview' | 'heatmap' | 'top' | 'isPrivate' | 'isPublicChannel' | 'timezoneName' | 'timeZone'>;
+type Numbers = Pick<Store, 'apiKeyGuild' | 'enabledGuilds' | 'guildConfig' | 'userGuildCandidates' | 'overview' | 'heatmap' | 'top' | 'isPrivate' | 'isPublicChannel' | 'timezoneName' | 'timeZone'>;
 
 const NUMBERS_MS = 30 * 1000;
 const MAX_DAYS = 365;
@@ -203,7 +203,9 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 		const userId = idFrom(request.params.user)!;
 		const days = daysOf(request);
 		if (store.isPrivate(userId)) return response.json({ id: userId, private: true, guilds: [] });
-		const found = await Promise.all(guildsFor(request).map(async (id) => {
+		const allowed = guildsFor(request);
+		const candidates = allowed.length > 1 ? store.userGuildCandidates(allowed, userId, days) : allowed;
+		const found = await Promise.all(candidates.map(async (id) => {
 			const { messages, voiceSeconds, previous, daily, ranks } = await numbers(`overview ${id} ${days} ${userId} ${undefined}`, async () => store.overview(id, days, { userId }));
 			const guild = messages || voiceSeconds ? await directory.guild(id) : null;
 			return guild ? [{ guild: describe(guild), messages, voiceSeconds, previous, daily, ranks }] : [];
