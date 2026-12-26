@@ -1,4 +1,6 @@
 import type { Json } from '../types.ts';
+import type { Show } from '../pickProgress.ts';
+const { withPickProgress }: import('../pickProgress.ts').Api = require('../pickProgress.ts');
 const {
 	ActionRowBuilder,
 	ButtonBuilder,
@@ -26,7 +28,6 @@ const ACCENT_COLOR = 0x6fc3a0;
 // What the command asked for: a genre, a decade, ... (sent to the admin as is).
 type Filters = Record<string, Json>;
 type PickId = string | number;
-type Show = (text: string) => Promise<unknown>;
 
 const part = (value: string | number) => encodeURIComponent(value);
 
@@ -93,7 +94,6 @@ const STAGE_TEXT: Record<string, string> = {
 	pools: '⏳ 正在建候选池：续作 / 猜你喜欢 / 跨界 / 新坑 / 新番…',
 	card: '⏳ 正在挑一部…',
 };
-const PROGRESS_INTERVAL_MS = 2500;
 const PICK_TIMEOUT_MS = 300000;
 const ignore = () => undefined;
 
@@ -122,7 +122,7 @@ function requestProgress(userId: string) {
 
 // Runs the pick while `show(text)` gets the current stage every few seconds (the first pick of
 // the day builds the pools, which takes a while).
-async function pickWithProgress(userId: string, filters: Filters, skip: PickId | null, show: Show): Promise<Json> {
+async function pickWithProgress(userId: string, filters: Filters, skip: PickId | null, show?: Show): Promise<Json> {
 	const started = Date.now();
 	const pending = requestPick(userId, filters, skip).catch(async (error) => {
 		if (!isTimeout(error)) throw error;
@@ -131,24 +131,7 @@ async function pickWithProgress(userId: string, filters: Filters, skip: PickId |
 		console.warn(`[anime] Pick for ${userId} took longer than ${PICK_TIMEOUT_MS / 1000}s; recovered it from the pick list.`);
 		return recovered;
 	});
-	let settled = false;
-	const settle = () => {
-		settled = true;
-	};
-	pending.then(settle, settle);
-	let lastText = null;
-	while (!settled) {
-		await new Promise((resolve) => setTimeout(resolve, PROGRESS_INTERVAL_MS));
-		if (settled) break;
-		const stage = await requestProgress(userId).then((p) => p?.stage ?? null).catch(() => null);
-		const elapsed = Math.round((Date.now() - started) / 1000);
-		const text = `${STAGE_TEXT[stage] ?? STAGE_TEXT.card}${elapsed >= 10 ? ` (${elapsed} 秒)` : ''}`;
-		if (text !== lastText) {
-			lastText = text;
-			await show(text).catch(ignore);
-		}
-	}
-	return pending;
+	return withPickProgress(pending, started, () => requestProgress(userId), STAGE_TEXT, show);
 }
 
 function markWant(userId: string, pickId: PickId) {
@@ -249,7 +232,7 @@ function remember(card: Json, filters: Filters) {
 	}
 }
 
-async function recommend(userId: string, filters: Filters, show: Show) {
+async function recommend(userId: string, filters: Filters, show?: Show) {
 	const card = await pickWithProgress(userId, filters, null, show);
 	remember(card, filters);
 	console.info(`[anime] Pick for ${userId}: ${card.mode} → ${card.title} (${card.anilistId}), ${card.remainingToday} left today`);
