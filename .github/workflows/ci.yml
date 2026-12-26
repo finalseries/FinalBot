@@ -1,7 +1,10 @@
 name: ci
 
 on:
+  # PRs test the merge result. Keep push checks on deployment branches and tags.
   push:
+    branches: [develop, main]
+    tags: ['**']
   pull_request:
   workflow_dispatch:
 

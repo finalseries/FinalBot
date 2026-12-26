@@ -42,7 +42,7 @@
 
 | 指令 | 用途 |
 |---|---|
-| `npm run check` | 依次跑 `lint`、`typecheck`、`test`；push 前跑一次。GitHub Actions（`.github/workflows/`）每次 push 会在 Linux 上再跑一遍，并检查镜像能启动、有没有带进密钥；**Coolify 不等 CI**，部署后要看 CI 是不是绿的 |
+| `npm run check` | 依次跑 `lint`、`typecheck`、`test`；push 前跑一次。GitHub Actions（`.github/workflows/`）在 PR、推送 develop 或 main、推送标签时会在 Linux 上再跑一遍，并检查镜像能启动、有没有带进密钥；**Coolify 不等 CI**，部署后要看 CI 是不是绿的 |
 | `npm run dev` | 用 Doppler `dev` 配置同时启动 Discord bot、LINE bot、XHS-Downloader 和 Cloudflare tunnel |
 | `npm run dev:web` | 建置并在本机开统计网页（`http://localhost:8788`，Doppler `dev`）。改页面时另开一个终端跑 `npm --prefix web run dev`（`http://localhost:5178`，改了马上更新；登录仍从 8788 进）。`web/` 有自己的 `package.json`，第一次先 `npm --prefix web ci`；`npm run build:web` 包含类型检查 |
 | `npm run web:sample` / `npm run web:smoke` | 用假资料开统计网页（`http://localhost:8790`，不用 token）／用本机 Chrome 自动打开每一页检查（桌面、手机；加文件夹参数会存截图：`node scripts/web-smoke.ts <文件夹>`）。改了 `web/` 或 `services/web/` 就跑，CI 也会跑 |

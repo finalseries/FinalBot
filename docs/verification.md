@@ -44,7 +44,7 @@
 2. `npm run lint`（= `eslint .`）与 `npm run typecheck`（= `tsc --noEmit`）：必须无错。三项可用 `npm run check` 一次跑完。
 3. `npm run format:check`：只记录是否有**你改的档案**出现在警告里，不当闸门（见上表）。
 4. `git status`：确认只有预期档案。
-5. push 后看 GitHub Actions：`ci`（同样三项，在 Linux、Node 22 上跑，含本机会跳过的 `test/ytdlp-stub.test.js`；另外建镜像，确认两个 bot 能启动）与 `secrets`（gitleaks）要全绿。Coolify 部署不等 CI，红了要马上修或回退。
+5. 工作分支每次推送都会跑 `secrets`，开 PR 后会同时跑 `ci`。未开 PR 时可在 Actions 页面手动运行 `ci`。推送 `develop`、`main` 或标签也会跑完整检查。确认 GitHub Actions 的 `ci`（同样三项，在 Linux、Node 22 上跑，含本机会跳过的 `test/ytdlp-stub.test.js`；另外建镜像，确认两个 bot 能启动）与 `secrets`（gitleaks）要全绿。Coolify 部署不等 CI，红了要马上修或回退。
 
 ## 依改动范围追加（不必全跑）
 
