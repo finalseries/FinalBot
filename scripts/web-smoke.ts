@@ -6,6 +6,7 @@ const { spawn }: typeof import('node:child_process') = require('node:child_proce
 const fs: typeof import('node:fs') = require('node:fs');
 const os: typeof import('node:os') = require('node:os');
 const path: typeof import('node:path') = require('node:path');
+const { setTimeout: sleep }: typeof import('node:timers/promises') = require('node:timers/promises');
 const { createSample, GUILDS }: import('./web-sample.ts').Api = require('./web-sample.ts');
 
 const CHROME = [
@@ -37,8 +38,6 @@ const LOOK = `(() => {
 	return { text: document.body.innerText, title: document.title, wide: document.documentElement.scrollWidth - innerWidth, nameless: nameless.map((one) => one.outerHTML.slice(0, 120)) };
 })()`;
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 async function connect(profile: string, problems: string[]) {
 	const chrome = spawn(CHROME!, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: 'ignore' });
 	const portFile = path.join(profile, 'DevToolsActivePort');
@@ -67,10 +66,16 @@ async function connect(profile: string, problems: string[]) {
 	});
 	const run = async (expression: string) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
 	const close = async () => {
+		if (chrome.exitCode !== null || chrome.signalCode !== null) return;
 		const gone = new Promise((resolve) => chrome.once('exit', resolve));
 		send('Browser.close');
-		await Promise.race([gone, sleep(3000)]);
-		chrome.kill();
+		// The fallback must not keep Node alive after a normal browser exit.
+		await Promise.race([gone, sleep(3000, undefined, { ref: false })]);
+		if (chrome.exitCode === null && chrome.signalCode === null) {
+			// A successful kill request can precede the actual release of profile handles.
+			chrome.kill();
+			await Promise.race([gone, sleep(3000, undefined, { ref: false })]);
+		}
 	};
 	for (const domain of ['Runtime', 'Log', 'Page']) await send(`${domain}.enable`);
 	return { send, run, close };
@@ -170,7 +175,7 @@ async function main() {
 		await close();
 		server.closeAllConnections();
 		server.close();
-		fs.rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+		await fs.promises.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 	}
 	if (failed) process.exitCode = 1;
 }
