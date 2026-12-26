@@ -27,8 +27,9 @@ let root;
 beforeEach(() => {
 	root = fs.mkdtempSync(path.join(os.tmpdir(), 'repro-test-'));
 });
-afterEach(() => {
-	fs.rmSync(root, { recursive: true, force: true });
+afterEach(async () => {
+	// On Windows the process can be gone before its directory handles are released.
+	await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 50 });
 });
 
 function capture() {
@@ -322,6 +323,24 @@ test('the scripts never load discord.js or index.ts, never use doppler, never pr
 
 const SLEEPER = 'setInterval(() => undefined, 1000);';
 
+// Reaping can lag behind the runner's exit. Return as soon as the OS confirms it.
+async function assertProcessGone(pidFile, message) {
+	const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+	assert.ok(Number.isSafeInteger(pid) && pid > 0, 'expected a child PID');
+	const deadline = performance.now() + 500;
+	for (;;) {
+		try {
+			process.kill(pid, 0);
+		}
+		catch (error) {
+			if (error.code === 'ESRCH') return;
+			throw error;
+		}
+		if (performance.now() >= deadline) assert.fail(message);
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+}
+
 test('runChild: collects log lines from stdout and stderr and the REPRO_RESULT line', async () => {
 	const runner = path.join(root, 'ok-runner.js');
 	fs.writeFileSync(runner, [
@@ -349,9 +368,7 @@ test('runChild: a runner that never answers is stopped at the timeout together w
 	assert.equal(outcome.timedOut, true);
 	assert.equal(outcome.result, null);
 	assert.ok(Date.now() - started < 15_000);
-	await new Promise((resolve) => setTimeout(resolve, 500));
-	const grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
-	assert.throws(() => process.kill(grandchildPid, 0), (error) => error.code === 'ESRCH', 'the process the runner started is gone');
+	await assertProcessGone(pidFile, 'the process the runner started is still alive');
 });
 
 // ---------------------------------------------------------------- whole runs against fake version trees
@@ -708,8 +725,7 @@ test('the watchdog: a run that does not finish is stopped, its process tree kill
 	});
 	assert.equal(fired, 1);
 	assert.equal(code, EXIT.OK);
-	await new Promise((resolve) => setTimeout(resolve, 500));
-	assert.throws(() => process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0), (error) => error.code === 'ESRCH', 'the stuck runner was killed');
+	await assertProcessGone(pidFile, 'the stuck runner is still alive');
 });
 
 test('the CLI: --help works and a bad call prints a JSON error with exit code 64', () => {
