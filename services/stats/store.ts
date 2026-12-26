@@ -352,8 +352,27 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		);
 	}
 
-	// The place somebody with this total takes among everyone.
-	const place = (amount: number, ...of: Counts) => (amount ? ranking('user_id', of, { least: amount + 1 }).length + 1 : null);
+	// Keep the grouped ids in SQLite when only their count is needed.
+	function usersAtLeast(least: number, ...of: Counts) {
+		const { where, values, amount } = counts(...of);
+		return {
+			sql: `SELECT user_id FROM ${of[0]} WHERE ${where} AND user_id <> '${PRIVATE_USER}' GROUP BY user_id HAVING sum(${amount}) >= ?`,
+			values: [...values, least],
+		};
+	}
+
+	function activeUsers(guild: GuildConfig, start: number, end: number, scope: Scope): number {
+		const messages = usersAtLeast(1, 'message', guild, start, end, scope);
+		const voice = usersAtLeast(1, 'voice', guild, start, end, scope);
+		return one(`SELECT count(*) AS n FROM (${messages.sql} UNION ${voice.sql})`, ...messages.values, ...voice.values).n;
+	}
+
+	// Only strictly higher totals count, so ties share a place.
+	function place(amount: number, ...of: Counts): number | null {
+		if (!amount) return null;
+		const { sql, values } = usersAtLeast(amount + 1, ...of);
+		return one(`SELECT count(*) + 1 AS place FROM (${sql})`, ...values).place;
+	}
 
 	function period(days: number) {
 		const { dates, start } = calendar.lastDays(days, now());
@@ -388,14 +407,12 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		const messages = sum('messages');
 		const voiceSeconds = sum('voiceSeconds');
 
-		const talkers = ranking('user_id', ['message', guild, start, end, scope]);
-		const speakers = ranking('user_id', ['voice', guild, start, end, scope]);
 		return {
 			days,
 			since: new Date(guild.since).toISOString(),
 			messages,
 			voiceSeconds,
-			activeUsers: new Set([...talkers, ...speakers].map(({ id }) => id)).size,
+			activeUsers: activeUsers(guild, start, end, scope),
 			previous: {
 				messages: total('message', guild, start - back, end - back, scope),
 				voiceSeconds: total('voice', guild, start - back, end - back, scope),
