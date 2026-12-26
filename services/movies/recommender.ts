@@ -215,7 +215,7 @@ async function judgeFresh(userId: string, movies: MovieRecords, taste: Taste, re
 			// Special formats read from Wikipedia (none without the AI); formatsHash lets a reminder tell if they changed.
 			formats: verdict.formats ?? [],
 			filmedInImax: Boolean(verdict.filmedInImax),
-			formatsHash: candidate.formatsHash ?? null,
+			formatsHash: verdicts ? candidate.formatsHash ?? null : null,
 			kind: candidate.kind,
 			releaseDate: candidate.releaseDate,
 			evaluatedAt: new Date().toISOString(),
@@ -367,8 +367,8 @@ async function runDaily(client: import('discord.js').Client) {
 }
 
 // /movie check: null for a busy run, undefined for an inactive subscription.
-async function runNow(client: import('discord.js').Client, userId: string) {
-	const subscriber = await store.getSubscriber(userId);
+async function runNow(client: import('discord.js').Client, userId: string, current?: Subscriber) {
+	const subscriber = current ?? await store.getSubscriber(userId);
 	if (!subscriber) return undefined;
 	return runGuarded(client, { ...subscriber, userId }, null, 'command');
 }

@@ -78,6 +78,11 @@ async function status(interaction: import('discord.js').ChatInputCommandInteract
 
 async function check(interaction: import('discord.js').ChatInputCommandInteraction) {
 	const userId = interaction.user.id;
+	const subscriber = await store.getSubscriber(userId);
+	if (!subscriber) {
+		await interaction.editReply(NOT_SUBSCRIBED);
+		return;
+	}
 	const now = Date.now();
 	const waitMs = (lastCheckAt.get(userId) ?? 0) + CHECK_COOLDOWN_MS - now;
 	if (waitMs > 0) {
@@ -85,13 +90,18 @@ async function check(interaction: import('discord.js').ChatInputCommandInteracti
 		return;
 	}
 	lastCheckAt.set(userId, now);
-
-	await interaction.editReply('🔍 正在检查新片并判断，可能要一两分钟…');
 	try {
-		const result = await runNow(interaction.client, userId);
+		await interaction.editReply('🔍 正在检查新片并判断，可能要一两分钟…');
+	}
+	catch (error) {
+		if (lastCheckAt.get(userId) === now) lastCheckAt.delete(userId);
+		throw error;
+	}
+	try {
+		const result = await runNow(interaction.client, userId, subscriber);
 		if (!result) {
 			if (lastCheckAt.get(userId) === now) lastCheckAt.delete(userId);
-			await interaction.editReply(result === null ? '上一次检查还在进行中，请稍后再看。' : NOT_SUBSCRIBED);
+			await interaction.editReply('上一次检查还在进行中，请稍后再看。');
 			return;
 		}
 		await interaction.editReply(

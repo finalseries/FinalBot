@@ -42,7 +42,7 @@ function createPicks(
 	const prefix = kind === 'movie' ? 'pick' : 'apick';
 	const base = kind === 'movie' ? '/picks' : '/anime-picks';
 	const path = (userId: string) => `${base}/${part(userId)}`;
-	const saved = new Map<string, { card: Json; filters: Filters; editing?: Promise<void> }>();
+	const saved = new Map<string, { card: Json; filters: Filters; latestRedraw?: symbol; editing?: Promise<void> }>();
 
 	function remember(card: Json, filters: Filters) {
 		saved.set(String(card.pickId), { card, filters });
@@ -236,8 +236,11 @@ function createPicks(
 		const redraw = async (choice: string | null, result: Json) => {
 			const id = card?.messageId;
 			if (!entry || !id) return;
+			// A later rating change may finish while this message is still being fetched.
+			const redrawId = Symbol();
+			entry.latestRedraw = redrawId;
 			const message = await interaction.message.channel?.messages.fetch(id);
-			if (!message || card.messageId !== id) return;
+			if (!message || card.messageId !== id || entry.latestRedraw !== redrawId) return;
 			card.remainingToday = result.remainingToday ?? card.remainingToday;
 			card.bonusLeft = result.bonusLeft ?? card.bonusLeft;
 			entry.editing = (entry.editing ?? Promise.resolve())

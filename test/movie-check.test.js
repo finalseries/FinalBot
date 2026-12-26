@@ -5,7 +5,7 @@ const tmdb = require('../services/movies/tmdb.ts');
 
 test('a busy movie check costs no cooldown, and an unknown command never cancels a subscription', async (t) => {
 	const unsubscribe = t.mock.method(store, 'unsubscribe', async () => undefined);
-	t.mock.method(store, 'getSubscriber', async () => ({ region: 'TW' }));
+	const lookup = t.mock.method(store, 'getSubscriber', async () => ({ region: 'TW' }));
 	const gate = Promise.withResolvers();
 	const fetch = t.mock.method(tmdb, 'fetchRegionMovies', async () => {
 		await gate.promise;
@@ -26,6 +26,11 @@ test('a busy movie check costs no cooldown, and an unknown command never cancels
 	}
 	assert.match(await run('old-name'), /更新/);
 	assert.equal(unsubscribe.mock.callCount(), 0);
+
+	lookup.mock.mockImplementationOnce(async () => { throw new Error('offline'); });
+	await assert.rejects(run('check'), /offline/);
+	lookup.mock.mockImplementationOnce(async () => null);
+	assert.match(await run('check'), /还没有订阅/);
 
 	const running = runNow(client, 'u');
 	await new Promise((resolve) => setImmediate(resolve));

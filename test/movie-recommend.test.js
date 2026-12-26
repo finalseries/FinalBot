@@ -23,7 +23,9 @@ test('release reminders need current evidence, and only an unconfigured AI trigg
 	t.mock.method(taste, 'scoreMovie', () => ({ score: 2, likedPeople: [], likedGenres: ['喜剧'] }));
 	t.mock.method(taste, 'favouritePeople', () => []);
 	t.mock.method(require('../services/movies/similar.ts'), 'findSimilarHistory', async () => new Map());
-	t.mock.method(require('../services/movies/wikipedia.ts'), 'formatSentencesOrNone', async () => ({}));
+	t.mock.method(require('../services/movies/wikipedia.ts'), 'formatSentencesOrNone', async ({ id }) =>
+		id === 2 ? { sentences: ['Released in IMAX.'], hash: 'imax' } : {});
+	const extract = t.mock.method(judge, 'extractFormats', async () => ({ formats: ['IMAX'], filmedInImax: false }));
 	t.mock.method(require('../services/movies/message.ts'), 'buildDigestMessages', (cards) => cards.length ? [{ cards, payload: {} }] : []);
 	let failure = 'temporary';
 	t.mock.method(judge, 'judgeCandidates', async () => { throw new Error('AI gateway request failed (HTTP 503: ' + failure + ').'); });
@@ -37,4 +39,11 @@ test('release reminders need current evidence, and only an unconfigured AI trigg
 	nowPlayingIds.add(1);
 	assert.equal((await runNow(client, 'u')).reminded, 1);
 	assert.ok(records[1].remindedAt);
+
+	// AI is available again at release, with the same Wikipedia text as the rule-only run.
+	nowPlayingIds.add(2);
+	assert.equal((await runNow(client, 'u')).reminded, 1);
+	assert.equal(extract.mock.callCount(), 1);
+	assert.deepEqual(records[2].formats, ['IMAX']);
+	assert.equal(records[2].formatsHash, 'imax');
 });

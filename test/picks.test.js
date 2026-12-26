@@ -108,6 +108,32 @@ test('rating a pick redraws it, but a stale rating menu cannot overwrite its rep
 	}
 });
 
+test('a slow rating redraw cannot restore the rating and quota after unrating', async (t) => {
+	const picks = setup('movie');
+	picks.saved.set('old', { card: { pickId: 'old', messageId: 'message' }, filters: {} });
+	t.mock.method(admin, 'movieRequest', async (_, path) => ({ remainingToday: path.endsWith('/unrate') ? 0 : 1 }));
+	const edits = [];
+	const card = { edit: async (data) => edits.push([data.chosen, data.remainingToday]) };
+	const started = Promise.withResolvers();
+	const gate = Promise.withResolvers();
+	const press = (action, fetch) => picks.handleInteraction({
+		customId: 'pick:' + action + ':old:42', user: { id: '42' },
+		isStringSelectMenu: () => action === 'rate', values: ['8'],
+		message: { content: '', channel: { messages: { fetch } } },
+		deferUpdate: async () => undefined, editReply: async () => undefined,
+	});
+	const rating = press('rate', () => {
+		started.resolve();
+		return gate.promise;
+	});
+	await started.promise;
+	await press('unrate', async () => card);
+	gate.resolve(card);
+	await rating;
+	assert.deepEqual(edits, [[null, 0]]);
+	assert.equal(picks.saved.get('old').card.remainingToday, 0);
+});
+
 test('a rating edit already in flight finishes before a replacement is posted', async (t) => {
 	const picks = setup('movie');
 	picks.saved.set('old', { card: { pickId: 'old', messageId: 'message' }, filters: {} });
