@@ -103,26 +103,20 @@ async function fetchUsdtToTwdRate() {
 	return fallbackRate;
 }
 
-async function estimateAssetValue(exchange: Exchange, asset: string, amount: unknown) {
-	const normalizedAsset = String(asset).toUpperCase();
-	const numericAmount = safeNumber(amount);
+const STABLE_COINS = new Set(['USDT', 'USDC', 'BUSD', 'TUSD', 'FDUSD', 'DAI']);
 
-	if (numericAmount <= 0) {
-		return 0;
-	}
-
-	const stableCoins = new Set(['USDT', 'USDC', 'BUSD', 'TUSD', 'FDUSD', 'DAI']);
-	if (stableCoins.has(normalizedAsset)) {
-		return numericAmount;
+async function estimateAssetValue(exchange: Exchange, asset: string, amount: number) {
+	if (STABLE_COINS.has(asset)) {
+		return amount;
 	}
 
 	const exchangeSpecificCandidates =
-		exchange.id === 'binance' && normalizedAsset === 'EQ_MSTR' ? ['MSTRB/USDT'] : [];
+		exchange.id === 'binance' && asset === 'EQ_MSTR' ? ['MSTRB/USDT'] : [];
 	const candidates = [
 		...exchangeSpecificCandidates,
-		`${normalizedAsset}/USDT`,
-		`${normalizedAsset}/USD`,
-		`${normalizedAsset}/USDC`,
+		`${asset}/USDT`,
+		`${asset}/USD`,
+		`${asset}/USDC`,
 	];
 
 	for (const symbol of candidates) {
@@ -130,7 +124,7 @@ async function estimateAssetValue(exchange: Exchange, asset: string, amount: unk
 			const ticker = await exchange.fetchTicker(symbol);
 			const price = safeNumber(ticker?.last ?? ticker?.close ?? ticker?.bid ?? ticker?.ask);
 			if (price > 0) {
-				return numericAmount * price;
+				return amount * price;
 			}
 		}
 		catch {
@@ -418,7 +412,7 @@ function getFuturesPositionQueries(exchangeName: string) {
 	return [{ type: 'unknown', params: {} }];
 }
 
-function getPositionNotional(position: Json) {
+function getPositionNotional(position: Json, size: number, markPrice: number) {
 	const directNotional = safeNumber(
 		position?.notional ??
 		position?.info?.notionalValue ??
@@ -430,16 +424,10 @@ function getPositionNotional(position: Json) {
 		return directNotional;
 	}
 
-	const size = safeNumber(position?.contracts ?? position?.info?.positionAmt ?? (position as Json)?.size ?? 0);
-	const markPrice = safeNumber(position?.markPrice ?? position?.info?.markPrice ?? position?.lastPrice ?? 0);
 	const contractSize = safeNumber(position?.contractSize ?? position?.info?.contractSize ?? 1);
 	const symbolText = String(position?.symbol ?? position?.info?.symbol ?? '').toUpperCase();
 
-	if (size === 0 || markPrice <= 0) {
-		return 0;
-	}
-
-	if (/USD|USDT|PERP/i.test(symbolText) && /USD|PERP/i.test(symbolText) && !/USDT/i.test(symbolText)) {
+	if (/USD|PERP/i.test(symbolText) && !/USDT/i.test(symbolText)) {
 		return Math.abs(size) * contractSize / markPrice;
 	}
 
@@ -460,7 +448,7 @@ async function fetchFuturesPortfolio(exchangeName: string, client: Exchange) {
 			const markPrice = safeNumber(position?.markPrice ?? position?.info?.markPrice ?? position?.lastPrice ?? 0);
 			if (size === 0 || markPrice <= 0) continue;
 
-			const notional = getPositionNotional(position);
+			const notional = getPositionNotional(position, size, markPrice);
 			if (notional <= 0) continue;
 
 			totalValue += notional;

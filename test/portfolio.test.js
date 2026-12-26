@@ -103,3 +103,18 @@ test('optional MSTR values distinguish missing data from real zeroes', async (t)
 	value = 0;
 	assert.match(formatMstrMnav(await fetchMstrMnav()), /0[.]00%.*官方 EV 0[.]00x.*持有 0 BTC/s);
 });
+
+test('futures keep direct notional, inverse and linear pricing and skip invalid positions', async (t) => {
+	fixture(t);
+	exchanges.binance.prototype.fetchPositions = async () => [
+		{ contracts: 1, markPrice: 2, notional: 10 },
+		{ contracts: -3, markPrice: 2, symbol: 'BTC/USDT' },
+		{ contracts: 2, markPrice: 4, contractSize: 100, symbol: 'BTC/USD' },
+		{ contracts: 1, markPrice: 0, notional: 1000 },
+		{ contracts: 0, markPrice: 1, notional: 1000 },
+	];
+	const data = await getPortfolioSnapshot('binance');
+	assert.deepEqual(data.failures, []);
+	assert.deepEqual(data.exchanges.find((entry) => entry.type === 'futures').holdings.map((item) => item.value), [10, 6, 50]);
+	assert.equal(data.futuresTotal, 66);
+});

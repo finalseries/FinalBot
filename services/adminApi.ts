@@ -72,7 +72,6 @@ async function post(path: string, body: unknown): Promise<Json> {
 	return result.ok ? result.data : null;
 }
 
-
 // Every group the bot is in on this platform; ones missing from the list are marked as left.
 function syncGroups(platform: Platform, groups: AdminGroup[]) {
 	return post('/group/sync', { platform, groups });
@@ -155,7 +154,7 @@ function enqueueLog(kind: LogKind, entry: object) {
 	const queue = logQueues[kind];
 	queue.push({ ...entry, occurred_at: new Date().toISOString() });
 	if (queue.length > LOG_QUEUE_LIMIT) queue.splice(0, queue.length - LOG_QUEUE_LIMIT);
-	scheduleFlush(LOG_FLUSH_MS);
+	if (!flushing) scheduleFlush(LOG_FLUSH_MS);
 }
 
 async function sendQueuedLogs() {
@@ -165,22 +164,23 @@ async function sendQueuedLogs() {
 			const batch = queue.splice(0, LOG_BATCH_SIZE);
 			const result = await send(LOG_PATHS[kind], { logs: batch });
 			if (!result.ok && result.retryable) {
-				queue.unshift(...batch);
+				// New arrivals win over the oldest rows of the failed batch.
+				const room = LOG_QUEUE_LIMIT - queue.length;
+				if (room > 0) queue.unshift(...batch.slice(-room));
 				retryLater = true;
 			}
 		}
 	}
-	if (Object.values(logQueues).some((queue) => queue.length)) {
-		scheduleFlush(retryLater ? LOG_RETRY_MS : LOG_FLUSH_MS);
-	}
+	return retryLater;
 }
 
 // Concurrent callers share the flush already in progress.
 function flushLogs() {
 	clearTimeout(flushTimer ?? undefined);
 	flushTimer = null;
-	flushing ??= sendQueuedLogs().finally(() => {
+	flushing ??= sendQueuedLogs().then((retryLater) => {
 		flushing = null;
+		if (Object.values(logQueues).some((queue) => queue.length)) scheduleFlush(retryLater ? LOG_RETRY_MS : LOG_FLUSH_MS);
 	});
 	return flushing;
 }
@@ -233,17 +233,24 @@ function installConsoleCapture(source: string) {
 
 // The parts of admin the bot reads from and depends on: unlike logs, failures must propagate.
 // timeoutMs: longer for calls admin forwards to slow third parties (Trakt pages, the Wikimedia queue).
+async function request(method: string, path: string, body: unknown, timeoutMs: number, failed: string): Promise<Json> {
+	const response = await fetch(ADMIN_API_URL + path, {
+		method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		signal: AbortSignal.timeout(timeoutMs),
+	});
+	const result = await response.json().catch(() => null);
+	if (!response.ok || !result?.success) {
+		const message = result?.msg || (typeof result?.detail === 'string' ? result.detail : '');
+		throw new Error(`${failed} (HTTP ${response.status}${message ? `: ${message}` : ''}).`);
+	}
+	return result.data;
+}
+
 function createRequest(prefix: string, name: string, failed: string) {
-	return async (method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<Json> => {
+	return async (method: string, path: string, body?: unknown, timeoutMs = 15000) => {
 		if (!enabled) throw new Error(`${name} requires ADMIN_API_URL and ADMIN_API_TOKEN.`);
-		const response = await fetch(ADMIN_API_URL + '/api/v1/bot/internal' + prefix + path, {
-			method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
-			...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			signal: AbortSignal.timeout(timeoutMs),
-		});
-		const result = await response.json().catch(() => null);
-		if (!response.ok || !result?.success) throw new Error(`${failed} (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-		return result.data;
+		return request(method, '/api/v1/bot/internal' + prefix + path, body, timeoutMs, failed);
 	};
 }
 
@@ -255,14 +262,7 @@ const dotaRequest = createRequest('/dota', 'DotaHub', 'DotaHub request failed');
 // Resolves to { status, body } — the provider's own status (null when unreachable) and answer.
 async function aiGatewayRequest(path: string, body: unknown, timeoutMs: number): Promise<{ status: number | null; body: Json }> {
 	if (!enabled) throw new Error('AI calls require ADMIN_API_URL and ADMIN_API_TOKEN.');
-	const response = await fetch(ADMIN_API_URL + '/api/v1/ai_usage/internal/ai' + path, {
-		method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
-		body: JSON.stringify(body),
-		signal: AbortSignal.timeout(timeoutMs),
-	});
-	const result = await response.json().catch(() => null);
-	if (!response.ok || !result?.success) throw new Error(`AI gateway request failed (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-	return result.data;
+	return request('POST', '/api/v1/ai_usage/internal/ai' + path, body, timeoutMs, 'AI gateway request failed');
 }
 
 const api = {
