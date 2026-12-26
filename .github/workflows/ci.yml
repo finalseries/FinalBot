@@ -1,28 +1,35 @@
-name: ci
+name: Runner comparison
 
+# Benchmark only. Keep the regular workflow on develop unchanged.
 on:
-  # PRs test the merge result. Keep push checks on deployment branches and tags.
-  push:
-    branches: [develop, main]
-    tags: ['**']
-  pull_request:
   workflow_dispatch:
+    inputs:
+      compare:
+        description: Include Blacksmith 4 vCPU alongside GitHub
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# A newer push to the same branch replaces the run still in progress.
+# Do not interrupt a running sample.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   check:
     name: lint、类型检查、测试
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.compare && '["ubuntu-latest","blacksmith-4vcpu-ubuntu-2604"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       # Same major version as the Dockerfile.
       - uses: actions/setup-node@v7
@@ -58,10 +65,16 @@ jobs:
 
   web:
     name: 网页能建置，每一页都打得开
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.compare && '["ubuntu-latest","blacksmith-4vcpu-ubuntu-2604"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -84,10 +97,16 @@ jobs:
 
   image:
     name: Docker 镜像能启动
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.compare && '["ubuntu-latest","blacksmith-4vcpu-ubuntu-2604"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - run: docker build -t finalbot:ci .
 
