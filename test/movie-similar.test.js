@@ -160,3 +160,45 @@ test('concurrent subscribers share pending paid work', async () => {
 	assert.equal(f.charges.length, 1);
 	assert.equal(f.writes.length, 1);
 });
+
+test('a completed batch is available while an unrelated later batch stalls and fails', async () => {
+	const f = fixture();
+	f.seed(movie(66), 1);
+	const second = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	f.mock.embed = () => {
+		if (f.charges.length === 1) return vector(1);
+		started.resolve();
+		return second.promise;
+	};
+	const large = f.find(history(65), [movie(66)]);
+	await started.promise;
+	let ready = false;
+	const small = f.find([movie(66)], [movie(1)]).then((result) => {
+		ready = true;
+		return result;
+	});
+	await new Promise((resolve) => setImmediate(resolve));
+	const beforeFailure = ready;
+	second.reject(new Error('second batch offline'));
+	assert.deepEqual(await large, new Map());
+	assert.equal(beforeFailure, true);
+	assert.equal((await small).get(1)[0].id, 66);
+	assert.equal(f.charges.length, 2);
+});
+
+test('a waiter rechecks a failed batch and requests its own missing vector', async () => {
+	const f = fixture();
+	f.seed(movie(2), 1);
+	const first = Promise.withResolvers();
+	f.mock.embed = () => (f.charges.length === 1 ? first.promise : vector(1));
+	const a = f.find(history(1), [movie(2)]);
+	const b = f.find(history(1), [movie(2)]);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(f.charges.length, 1);
+	first.reject(new Error('first caller offline'));
+	assert.deepEqual(await a, new Map());
+	assert.equal((await b).get(2)[0].id, 1);
+	assert.equal(f.charges.length, 2);
+	assert.equal(f.writes.length, 1);
+});

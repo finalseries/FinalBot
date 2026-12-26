@@ -101,28 +101,39 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 	}
 }
 
+async function writeBatch(batch: EmbeddingItem[]) {
+	const vectors = await requestEmbeddings(batch.map((item) => item.text));
+	if (vectors.length !== batch.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
+	batch.forEach((item, index) => {
+		// 4 decimals keep the file small without changing similarities in any meaningful way.
+		cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
+	});
+	await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
+}
+
 async function writeEmbeddings(pending: EmbeddingItem[]) {
 	let batch: EmbeddingItem[] = [];
 	let batchTokens = 0;
-	const flush = async () => {
+	let work = Promise.resolve();
+	// Reserve all keys now, but release each batch as soon as its own write finishes.
+	const enqueue = () => {
 		if (!batch.length) return;
-		const vectors = await requestEmbeddings(batch.map((item) => item.text));
-		if (vectors.length !== batch.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
-		batch.forEach((item, index) => {
-			// 4 decimals keep the file small without changing similarities in any meaningful way.
-			cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
+		const items = batch;
+		work = work.then(() => writeBatch(items)).finally(() => {
+			for (const { key } of items) inFlight.delete(key);
 		});
-		await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
+		for (const { key } of items) inFlight.set(key, work);
 		batch = [];
 		batchTokens = 0;
 	};
 	for (const item of pending) {
 		const tokens = estimateTokens(item.text);
-		if (batch.length && (batchTokens + tokens > MAX_BATCH_TOKENS || batch.length >= MAX_BATCH_ITEMS)) await flush();
+		if (batchTokens + tokens > MAX_BATCH_TOKENS || batch.length >= MAX_BATCH_ITEMS) enqueue();
 		batch.push(item);
 		batchTokens += tokens;
 	}
-	await flush();
+	enqueue();
+	await work;
 	if (pending.length) console.log(`[movie] Embedded ${pending.length} title(s) with ${MODEL}`);
 }
 
@@ -130,18 +141,11 @@ async function writeEmbeddings(pending: EmbeddingItem[]) {
 // paid work, then re-check the cache before sending any texts.
 async function embedPending(items: EmbeddingItem[], refresh: boolean) {
 	while (items.some(({ key }) => inFlight.has(key))) {
-		await Promise.all(items.map(({ key }) => inFlight.get(key)));
+		// A different caller's failure leaves a miss for this caller to handle.
+		await Promise.allSettled(items.map(({ key }) => inFlight.get(key)));
 	}
 	const pending = items.filter(({ key, text }) => !cache.items[key] || (refresh && cache.items[key].hash !== hashText(text)));
-	if (!pending.length) return;
-	const work = writeEmbeddings(pending);
-	for (const { key } of pending) inFlight.set(key, work);
-	try {
-		await work;
-	}
-	finally {
-		for (const { key } of pending) inFlight.delete(key);
-	}
+	if (pending.length) await writeEmbeddings(pending);
 }
 
 // Candidates always supply current English text, including when their vector is already local.
