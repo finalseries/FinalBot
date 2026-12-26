@@ -38,6 +38,7 @@ if (!channelSecret || !channelAccessToken || !publicUrl) {
 // LINE limits: videos are mp4 up to 200 MB, images JPEG/PNG up to 10 MB. 50 MB keeps NAS uploads sane.
 const MAX_MEDIA_BYTES = 50 * 1000 * 1000;
 const MAX_URLS_PER_MESSAGE = 2;
+const MAX_REPLY_MESSAGES = 5;
 const MAX_CONCURRENT_JOBS = 2;
 const MAX_TEXT_LENGTH = 1500;
 
@@ -201,6 +202,7 @@ async function handleEvent(event: Json) {
 	try {
 		const messages: LineMessage[] = [];
 		for (const url of urls) {
+			if (messages.length >= MAX_REPLY_MESSAGES) break;
 			const startedAt = Date.now();
 			const site = findSupportedSite(url)?.name;
 			try {
@@ -220,10 +222,10 @@ async function handleEvent(event: Json) {
 				results.push({ url, result: 'failed', duration_ms: Date.now() - startedAt, error_message: error.message });
 			}
 		}
-		// A single reply carries at most 5 messages.
+		const reply = messages.slice(0, MAX_REPLY_MESSAGES);
 		try {
-			await sendMessages(event, messages.slice(0, 5));
-			console.log(`LINE replied to ${event.source.type} with ${Math.min(messages.length, 5)} message(s)`);
+			await sendMessages(event, reply);
+			console.log(`LINE replied to ${event.source.type} with ${reply.length} message(s)`);
 		}
 		catch (error) {
 			// Nothing reached the chat, so even the links that downloaded count as failed.
