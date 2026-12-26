@@ -51,12 +51,16 @@ function cancelDelete(channelId: string) {
 	deleteTimers.delete(channelId);
 }
 
-function forget(channelId: string) {
+function removeChannel(channelId: string) {
 	cancelDelete(channelId);
 	const wasHub = hubs.delete(channelId);
 	const wasRoom = rooms.delete(channelId);
 	roomHubs.delete(channelId);
-	if (wasHub || wasRoom) saveStore();
+	return wasHub || wasRoom;
+}
+
+function forget(channelId: string) {
+	if (removeChannel(channelId)) saveStore();
 }
 
 async function createHub(guild: import('discord.js').Guild, { name, parent }: { name: string; parent?: import('discord.js').CategoryChannelResolvable | null }) {
@@ -135,25 +139,32 @@ function handleVoiceStateUpdate(oldState: import('discord.js').VoiceState, newSt
 // Catches up on what happened while the bot was offline: rooms left empty get deleted, people
 // waiting in a hub get their room, and channels deleted meanwhile are forgotten.
 function resumeAfterRestart(client: import('discord.js').Client) {
-	for (const [channelId, guildId] of [...hubs, ...rooms]) {
-		const guild = client.guilds.cache.get(guildId);
-		// An unavailable guild (Discord outage) still has its channels; check again next restart.
-		if (guild && !guild.available) continue;
-		const channel = guild?.channels.cache.get(channelId) as VoiceBasedChannel | undefined;
-		if (!channel) {
-			forget(channelId);
-			continue;
-		}
-		if (rooms.has(channelId) && channel.members.size === 0) {
-			scheduleDelete(channel);
-		}
-		if (hubs.has(channelId)) {
-			for (const member of channel.members.values()) {
-				openRoomFor(member, channel).catch((error) =>
-					console.warn(`[voice] Could not open a room from hub "${channel.name}":`, error.message),
-				);
+	let changed = false;
+	try {
+		for (const [channelId, guildId] of [...hubs, ...rooms]) {
+			const guild = client.guilds.cache.get(guildId);
+			// An unavailable guild (Discord outage) still has its channels; check again next restart.
+			if (guild && !guild.available) continue;
+			const channel = guild?.channels.cache.get(channelId) as VoiceBasedChannel | undefined;
+			if (!channel) {
+				if (removeChannel(channelId)) changed = true;
+				continue;
+			}
+			if (rooms.has(channelId) && channel.members.size === 0) {
+				scheduleDelete(channel);
+			}
+			if (hubs.has(channelId)) {
+				for (const member of channel.members.values()) {
+					openRoomFor(member, channel).catch((error) =>
+						console.warn(`[voice] Could not open a room from hub "${channel.name}":`, error.message),
+					);
+				}
 			}
 		}
+	}
+	finally {
+		// Keep completed cleanup even if a later channel fails during startup.
+		if (changed) saveStore();
 	}
 }
 
