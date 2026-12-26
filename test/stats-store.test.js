@@ -121,6 +121,54 @@ test('rankings carry names, and places', (t) => {
 	assert.equal(store.overview(G, 7).ranks, null);
 });
 
+test('active users count once across both metrics after grouping and filtering', (t) => {
+	const { store, add } = open(t);
+	store.ignore(G, { voice: VOICE.muted, channels: ['ignored'] });
+	store.setPrivate('private', true);
+	add({
+		messages: [
+			message(1), message(1, { ago: 1 }), message(1, { user: BOB, ago: 12 }),
+			message(0, { user: 'zero' }), message(1, { user: 'old', ago: 13 }), message(1, { user: 'future', ago: -1 }),
+			message(1, { user: 'ignored', channel: 'ignored' }), message(1, { user: 'private' }),
+		],
+		voice: [
+			voice(1), voice(1, { user: 'speaker' }), voice(0, { user: 'zero' }),
+			voice(1, { user: 'muted', state: VOICE.muted | VOICE.alone }), voice(1, { user: 'private' }),
+		],
+	});
+	const active = (scope) => store.overview(G, 1, scope).activeUsers;
+	assert.equal(active(), 3);
+	assert.equal(active({ channelId: TEXT }), 2);
+	assert.equal(active({ channelId: LOUNGE }), 2);
+	assert.equal(active({ userId: ANN }), 1);
+	assert.equal(active({ userId: BOB, channelId: LOUNGE }), 0);
+	assert.equal(active({ userId: 'zero' }), 0);
+	assert.equal(active({ userId: '0' }), 0);
+});
+
+test('places compare scoped totals with higher guild totals and skip ties and private users', (t) => {
+	const { store, add } = open(t);
+	store.ignore(G, { voice: VOICE.afk, channels: ['ignored'] });
+	add({
+		messages: [
+			message(5), message(5, { user: BOB }), message(3, { user: 'ahead', channel: 'other' }),
+			message(3, { user: 'ahead', ago: 1 }), message(9, { user: 'private' }),
+			message(9, { user: 'ignored', channel: 'ignored' }), message(9, { user: 'old', ago: 13 }),
+		],
+		voice: [
+			voice(5), voice(5, { user: BOB }), voice(6, { user: 'ahead' }), voice(6, { user: 'also-ahead' }),
+			voice(9, { user: 'private' }), voice(9, { user: 'afk', state: VOICE.afk }), voice(0, { user: 'zero' }),
+		],
+	});
+	store.setPrivate('private', true);
+	const ranks = (userId, channelId) => store.overview(G, 1, { userId, channelId }).ranks;
+	assert.deepEqual(ranks(ANN), { messages: 2, voice: 3 });
+	assert.deepEqual(ranks(BOB, TEXT), { messages: 2, voice: null });
+	assert.deepEqual(ranks('ahead'), { messages: 1, voice: 1 });
+	assert.deepEqual(ranks('zero'), { messages: null, voice: null });
+	assert.deepEqual(ranks('missing'), { messages: null, voice: null });
+});
+
 test('member readings keep the last size of the hour and add up who came and went', (t) => {
 	const { store, add } = open(t);
 	const at = { guildId: G, hour: hour() };
