@@ -14,10 +14,13 @@ let base;
 beforeEach(() => {
 	dir = fs.mkdtempSync(path.join(os.tmpdir(), 'register-test-'));
 	calls = [];
+	const remote = new Map();
 	base = {
-		rest: { put: async (route, { body }) => {
+		rest: { get: async (route) => remote.get(route), put: async (route, { body }) => {
 			calls.push([route, body.map((c) => c.name)]);
-			return body;
+			const registered = body.map((entry, id) => ({ ...entry, id, version: calls.length }));
+			remote.set(route, registered);
+			return registered;
 		} },
 		clientId: '10',
 		guildId: '20',
@@ -53,4 +56,30 @@ test('a failed registration does not throw and is tried again at the next start'
 	} } };
 	assert.equal(await syncCommands(failing), false);
 	assert.equal(await syncCommands(base), true);
+});
+
+test('manual changes and partial failures invalidate a previously synced definition', async () => {
+	await syncCommands(base);
+	const changed = { ...base, commands: [command('manual')] };
+	await registerCommands(changed);
+	assert.equal(await syncCommands(changed), false);
+	assert.equal(await syncCommands(base), true);
+	const put = async (route, options) => {
+		if (!route.includes('/guilds/')) throw new Error('global failed');
+		return base.rest.put(route, options);
+	};
+	await assert.rejects(registerCommands({ ...changed, rest: { ...base.rest, put } }), /global failed/);
+	assert.equal(await syncCommands(base), true);
+	assert.deepEqual(calls.at(-2)[1], ['ping']);
+});
+
+test('a separate deployment can change the remote commands without touching the startup record', async () => {
+	await syncCommands(base);
+	await registerCommands({ ...base, commands: [command('elsewhere')], stateFile: path.join(dir, 'other.json') });
+	assert.equal(await syncCommands(base), true);
+	assert.deepEqual(calls.at(-2)[1], ['ping']);
+	assert.equal(await syncCommands(base), false);
+	const unavailable = { ...base.rest, get: async () => { throw new Error('unavailable'); } };
+	assert.equal(await syncCommands({ ...base, rest: unavailable }), false);
+	assert.equal(calls.length, 6);
 });
