@@ -21,11 +21,26 @@ const MAX_OVERVIEW_LENGTH = 1200;
 
 const cache: { items: Record<string, { hash: string; vector: number[] }> } = { items: {} };
 const cacheKey = (key: string) => MODEL + ':' + DIMENSIONS + ':' + key;
+const inFlight = new Map<string, Promise<void>>();
+
+function validVector(vector: number[]) {
+	return Array.isArray(vector) && vector.length === DIMENSIONS && vector.every(Number.isFinite) && vector.some(Boolean);
+}
+
 async function loadCache(keys: string[]) {
-	const missing = keys.filter((key: string) => !cache.items[key]);
+	const missing = keys.filter((key) => !cache.items[key]);
+	if (!missing.length) return;
 	const saved = await readCache('embeddings', missing.map(cacheKey));
-	for (const key of missing) if (saved[cacheKey(key)]) cache.items[key] = saved[cacheKey(key)];
-	return cache;
+	for (const key of missing) {
+		// A slow read must never replace a newer candidate vector. Corrupt data is not a
+		// confirmed miss either: fail the optional lookup instead of billing for a replacement.
+		if (cache.items[key] || !Object.hasOwn(saved, cacheKey(key))) continue;
+		const entry = saved[cacheKey(key)];
+		if (typeof entry?.hash !== 'string' || !/^[a-f0-9]{16}$/.test(entry.hash) || !validVector(entry.vector)) {
+			throw new Error('Invalid cached movie embedding');
+		}
+		cache.items[key] = entry;
+	}
 }
 
 // The text a vector is made from, from English TMDB details (the most complete language, and the
@@ -86,20 +101,18 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 	}
 }
 
-// items: [{ key, text }]. Resolves to Map(key -> vector). Only new or changed texts are sent.
-async function embed(items: EmbeddingItem[]) {
-	const store = await loadCache(items.map((item) => item.key));
-	const pending = items.filter((item) => store.items[item.key]?.hash !== hashText(item.text));
+async function writeEmbeddings(pending: EmbeddingItem[]) {
 	let batch: EmbeddingItem[] = [];
 	let batchTokens = 0;
 	const flush = async () => {
 		if (!batch.length) return;
 		const vectors = await requestEmbeddings(batch.map((item) => item.text));
+		if (vectors.length !== batch.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
 		batch.forEach((item, index) => {
 			// 4 decimals keep the file small without changing similarities in any meaningful way.
-			store.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
+			cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
 		});
-		await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), store.items[item.key]])));
+		await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
 		batch = [];
 		batchTokens = 0;
 	};
@@ -111,7 +124,39 @@ async function embed(items: EmbeddingItem[]) {
 	}
 	await flush();
 	if (pending.length) console.log(`[movie] Embedded ${pending.length} title(s) with ${MODEL}`);
-	return new Map(items.map((item): [string, number[]] => [item.key, store.items[item.key]?.vector]).filter(([, vector]) => vector));
+}
+
+// Other subscribers may have filled a miss while TMDB was responding. Share overlapping
+// paid work, then re-check the cache before sending any texts.
+async function embedPending(items: EmbeddingItem[], refresh: boolean) {
+	while (items.some(({ key }) => inFlight.has(key))) {
+		await Promise.all(items.map(({ key }) => inFlight.get(key)));
+	}
+	const pending = items.filter(({ key, text }) => !cache.items[key] || (refresh && cache.items[key].hash !== hashText(text)));
+	if (!pending.length) return;
+	const work = writeEmbeddings(pending);
+	for (const { key } of pending) inFlight.set(key, work);
+	try {
+		await work;
+	}
+	finally {
+		for (const { key } of pending) inFlight.delete(key);
+	}
+}
+
+// Candidates always supply current English text, including when their vector is already local.
+async function embed(items: EmbeddingItem[]) {
+	await loadCache(items.map((item) => item.key));
+	await embedPending(items, true);
+	return new Map(items.map((item) => [item.key, cache.items[item.key].vector]));
+}
+
+// History has no text revision in the taste profile. Reuse the last known content hash and
+// vector across restarts, until candidate refresh or a change of model/dimensions.
+async function embedHistory<T>(titles: Map<string, T>, textsFor: (refs: T[]) => Promise<EmbeddingItem[]>) {
+	await loadCache([...titles.keys()]);
+	const missing = [...titles].filter(([key]) => !cache.items[key]).map(([, ref]) => ref);
+	if (missing.length) await embedPending(await textsFor(missing), false);
 }
 
 // Vectors already in the cache, without fetching anything (keys like 'movie:603').
@@ -135,6 +180,7 @@ const api = {
 	embeddingsEnabled: aiEnabled,
 	embeddingText,
 	embed,
+	embedHistory,
 	cachedVector,
 	cosine,
 };

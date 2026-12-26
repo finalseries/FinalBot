@@ -1,7 +1,7 @@
 import type { Json } from '../types.ts';
 import type { HistoryItem, Taste } from './types.ts';
 const tmdb: import('./tmdb.ts').Api = require('./tmdb.ts');
-const { embeddingsEnabled, embeddingText, embed, cachedVector, cosine }: import('./embeddings.ts').Api = require('./embeddings.ts');
+const { embeddingsEnabled, embeddingText, embed, embedHistory, cachedVector, cosine }: import('./embeddings.ts').Api = require('./embeddings.ts');
 const { SYSTEM_CALLER, withAiCaller }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
 
 // For each candidate, the most similar titles in the user's own history (movies and rated shows),
@@ -42,9 +42,15 @@ async function textsFor(refs: TitleRef[]) {
 // History vectors are made once and reused (old titles' text doesn't change); candidates are
 // re-checked every run, so an upcoming movie's vector improves as TMDB fills in its details.
 async function loadVectors(refs: TitleRef[], refresh: boolean): Promise<Map<string, number[]>> {
-	const missing = refresh ? refs : refs.filter((ref) => !cachedVector(keyOf(ref.type, ref.id)));
-	if (missing.length) await embed(await textsFor(missing));
-	return new Map(refs.map((ref): [string, number[] | null] => [keyOf(ref.type, ref.id), cachedVector(keyOf(ref.type, ref.id))]).filter((pair): pair is [string, number[]] => Boolean(pair[1])));
+	const titles = new Map(refs.map((ref) => [keyOf(ref.type, ref.id), ref]));
+	if (refresh) await embed(await textsFor([...titles.values()]));
+	else await embedHistory(titles, textsFor);
+	const vectors = new Map<string, number[]>();
+	for (const key of titles.keys()) {
+		const vector = cachedVector(key);
+		if (vector) vectors.set(key, vector);
+	}
+	return vectors;
 }
 
 // Resolves to Map(candidate tmdb id -> [{ type, title, rating, similarity }]).
