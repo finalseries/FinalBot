@@ -1,4 +1,5 @@
-import type { DownloadedMedia, Json, ParseEntry } from './services/types.ts';
+import type { DownloadedMedia, Json } from './services/types.ts';
+import type { ParseResult } from './services/lineReports.ts';
 require('./services/env.ts');
 // LINE bot: parses supported links posted in groups / 1:1 chats with the bot and replies
 // with the video or post. Runs as its own process, sharing services/media.ts with Discord.
@@ -8,15 +9,9 @@ const { middleware, messagingApi, HTTPFetchError }: typeof import('@line/bot-sdk
 const { extractMediaUrls, downloadMedia, findSupportedSite }: import('./services/media.ts').Api = require('./services/media.ts');
 const { setBusyProbe }: import('./services/sites/chain.ts').Api = require('./services/sites/chain.ts');
 const { PUBLIC_MEDIA_DIR, publishFiles, startMediaCleanup }: import('./services/publicMedia.ts').Api = require('./services/publicMedia.ts');
-const {
-	reportJoin,
-	reportLeave,
-	reportActivity,
-	reportParse,
-	withLogSite,
-	installConsoleCapture,
-}: import('./services/adminApi.ts').Api = require('./services/adminApi.ts');
-
+const admin: import('./services/adminApi.ts').Api = require('./services/adminApi.ts');
+const { withLogSite, installConsoleCapture } = admin;
+const { createLineReports }: import('./services/lineReports.ts').Api = require('./services/lineReports.ts');
 const { installProcessHandlers, onShutdown, waitUntil }: import('./services/lifecycle.ts').Api = require('./services/lifecycle.ts');
 
 installConsoleCapture('line');
@@ -43,14 +38,12 @@ const MAX_TEXT_LENGTH = 1500;
 
 const client = new messagingApi.MessagingApiClient({ channelAccessToken });
 type LineMessage = import('@line/bot-sdk').messagingApi.Message;
-type ParseResult = Pick<ParseEntry, 'url' | 'result' | 'error_message' | 'duration_ms' | 'file_count' | 'compressed'>;
+const { reportGroupEvent, reportParses } = createLineReports(client, admin, findSupportedSite);
 
 let activeJobs = 0;
 // Tells the retry logic (chain.ts) when both job slots are taken, so a failing link doesn't keep a
 // slot busy with extra attempts while other links wait. (The Discord bot does the same in mediaPost.ts.)
 setBusyProbe(() => activeJobs >= MAX_CONCURRENT_JOBS);
-// LINE display names for the parse log, cached so each user costs one profile lookup.
-const userNames = new Map();
 
 function mediaUrl(urlPath: string) {
 	return `${publicUrl}/media/${urlPath}`;
@@ -108,65 +101,6 @@ async function sendMessages(event: Json, messages: LineMessage[]) {
 		if (!expired || !pushFallbackEnabled) throw error;
 		console.warn('LINE reply token expired, falling back to push.');
 		await client.pushMessage({ to: getChatId(event.source), messages });
-	}
-}
-
-// Only groups are reported to the admin: multi-person rooms have no name or summary API.
-async function loadAdminGroup(groupId: string) {
-	const [summary, members] = await Promise.all([
-		client.getGroupSummary(groupId),
-		client.getGroupMemberCount(groupId),
-	]);
-	return {
-		external_id: groupId,
-		name: summary.groupName,
-		icon_url: summary.pictureUrl,
-		member_count: members.count,
-	};
-}
-
-async function reportGroupEvent(event: Json) {
-	const groupId = event.source.type === 'group' ? event.source.groupId : null;
-	if (!groupId) return;
-	if (event.type === 'join') {
-		await reportJoin('line', await loadAdminGroup(groupId));
-	}
-	else if (event.type === 'leave') {
-		await reportLeave('line', groupId);
-	}
-	else if (event.type === 'message') {
-		await reportActivity('line', groupId, () => loadAdminGroup(groupId));
-	}
-}
-
-async function loadUserName(source: Json) {
-	const { userId } = source;
-	if (!userId) return null;
-	if (!userNames.has(userId)) {
-		const profile =
-			source.type === 'group'
-				? client.getGroupMemberProfile(source.groupId, userId)
-				: source.type === 'room'
-					? client.getRoomMemberProfile(source.roomId, userId)
-					: client.getProfile(userId);
-		userNames.set(userId, await profile.then((p) => p.displayName).catch(() => null));
-	}
-	return userNames.get(userId);
-}
-
-// results: [{ url, result, error_message?, duration_ms?, file_count?, compressed? }]
-async function reportParses(source: Json, results: ParseResult[]) {
-	const userName = await loadUserName(source);
-	for (const entry of results) {
-		reportParse({
-			platform: 'line',
-			source: 'auto',
-			group_external_id: source.type === 'group' ? source.groupId : null,
-			user_external_id: source.userId ?? null,
-			user_name: userName,
-			site: findSupportedSite(entry.url)?.name,
-			...entry,
-		});
 	}
 }
 
