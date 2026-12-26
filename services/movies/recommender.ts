@@ -37,10 +37,16 @@ const RULE_RECOMMEND_SCORE = 1;
 const DETAIL_FETCH_CONCURRENCY = 4;
 
 const running = new Set();
+let dateFormatter: Intl.DateTimeFormat | undefined;
+
+function movieDate(date: Date) {
+	// Only initialize on first use. sv-SE formats dates as YYYY-MM-DD.
+	dateFormatter ??= new Intl.DateTimeFormat('sv-SE', { timeZone: TIMEZONE });
+	return dateFormatter.format(date);
+}
 
 function today() {
-	// sv-SE formats dates as YYYY-MM-DD.
-	return new Date().toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
+	return movieDate(new Date());
 }
 
 async function mapConcurrent<T, R>(items: T[], fn: (item: T) => Promise<R>) {
@@ -106,12 +112,12 @@ function feedbackTitles(movies: MovieRecords) {
 
 function sentToday(movies: MovieRecords, kind: MovieKind) {
 	const date = today();
-	return Object.values(movies).filter(
-		(record) =>
-			record.sentAt &&
-			record.sentKind === kind &&
-			new Date(record.sentAt).toLocaleDateString('sv-SE', { timeZone: TIMEZONE }) === date,
-	).length;
+	return Object.values(movies).filter((record) => {
+		if (!record.sentAt || record.sentKind !== kind) return false;
+		const sentAt = new Date(record.sentAt);
+		// Unlike toLocaleDateString, Intl.DateTimeFormat.format throws for invalid dates.
+		return !Number.isNaN(sentAt.getTime()) && movieDate(sentAt) === date;
+	}).length;
 }
 
 function templateReason(match: MovieMatch) {
