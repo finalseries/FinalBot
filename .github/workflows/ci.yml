@@ -65,57 +65,7 @@ jobs:
 
       - run: docker build -t finalbot:ci .
 
-      - name: 工具都在镜像里
+      - name: 并行验证镜像工具、影片重试、Discord、LINE、网页和 Compose
         run: |
-          docker run --rm --entrypoint sh finalbot:ci -ec 'node --version; yt-dlp --version; ffmpeg -version | head -1; doppler --version'
-
-      # Use the same FFmpeg as production. Check both tools first so missing binaries can't skip tests.
-      - name: 用镜像里的 ffmpeg 和 ffprobe 验证影片与重试
-        run: |
-          docker run --rm --entrypoint sh finalbot:ci -ec '
-            ffmpeg -version >/dev/null
-            ffprobe -version >/dev/null
-            node --test test/fallback-chain.test.js test/ytdlp-stub.test.js
-          '
-
-      # Without a token the bot loads every module and command, then stops at the login.
-      - name: Discord bot 载入到登录为止
-        run: |
-          out=$(timeout 60 docker run --rm finalbot:ci 2>&1 || true)
-          echo "$out"
-          grep -q TokenInvalid <<< "$out"
-
-      # Placeholder settings: the server starts, but nothing is ever sent to LINE.
-      - name: LINE bot 开始监听
-        run: |
-          docker run -d --name line -p 8787:8787 -e LINE_CHANNEL_SECRET=ci -e LINE_CHANNEL_ACCESS_TOKEN=ci \
-            -e LINE_PUBLIC_URL=https://example.com finalbot:ci node line.js
-          curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8787/ || { docker logs line; exit 1; }
-
-      - name: LINE bot 收到停止讯号后正常结束
-        run: |
-          docker exec line sh -c 'wget -q -O /dev/null http://127.0.0.1:8787/'
-          docker stop line
-          docker logs line
-          test "$(docker inspect -f '{{.State.ExitCode}}' line)" = 0
-
-      # No sign-in settings: the page opens and says so, instead of restarting forever.
-      - name: 网页开始提供服务，并能正常结束
-        run: |
-          docker run -d --name web -p 8788:8788 finalbot:ci node web.ts
-          curl -sS --fail --retry 15 --retry-delay 1 --retry-all-errors http://127.0.0.1:8788/healthz || { docker logs web; exit 1; }
-          curl -sS --fail http://127.0.0.1:8788/ | grep -q '/assets/'
-          curl -sS --fail http://127.0.0.1:8788/api/me | grep -q '"loginReady":false'
-          docker stop web
-          docker logs web
-          test "$(docker inspect -f '{{.State.ExitCode}}' web)" = 0
-
-      # The healthcheck commands live in the compose files.
-      - name: compose 档案有效
-        run: |
-          for file in compose.coolify.yaml compose.nas.yaml; do
-            DOPPLER_TOKEN=ci CLOUDFLARE_TUNNEL_TOKEN=ci docker compose -f "$file" config -q
-          done
           cp .env.example .env
-          docker compose --profile web --profile line --profile xhs config -q
-          docker run --rm --entrypoint sh finalbot:ci -ec 'touch /tmp/finalbot-ready; find /tmp/finalbot-ready -mmin -2 | grep -q .; touch -d "2020-01-01 00:00" /tmp/finalbot-ready; ! (find /tmp/finalbot-ready -mmin -2 | grep -q .)'
+          bash .github/image-smoke.sh
