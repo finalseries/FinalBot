@@ -94,6 +94,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Simulate a source-only edit without changing the lockfiles or the web bundle.
+      - run: echo >> index.ts
+
       # PRs can read their base branch cache. Writing from a PR only benefits its own reruns.
       # Fall back to a plain build on runners without the containerd image store.
       - name: Check Docker cache support
