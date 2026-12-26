@@ -32,11 +32,29 @@ jobs:
 
       - run: npm ci
 
-      - run: npm run lint
-      - run: npm run typecheck
-        if: ${{ !cancelled() }}
-      - run: npm test
-        if: ${{ !cancelled() }}
+      - name: 并行执行 lint、类型检查和测试
+        shell: bash
+        run: |
+          labels=(lint typecheck test)
+          pids=()
+          for task in "${labels[@]}"; do
+            npm run "$task" > "$RUNNER_TEMP/$task.log" 2>&1 &
+            pids+=("$!")
+          done
+
+          # Collect all failures, including a process that finished before the first wait.
+          failed=0
+          for i in "${!pids[@]}"; do
+            task=${labels[$i]}
+            if ! wait "${pids[$i]}"; then
+              echo "::error::npm run $task failed"
+              failed=1
+            fi
+            echo "::group::npm run $task"
+            cat "$RUNNER_TEMP/$task.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
 
   web:
     name: 网页能建置，每一页都打得开
@@ -51,8 +69,16 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             web/package-lock.json
-      - run: npm ci
-      - run: npm --prefix web ci
+      - name: 并行安装主程序和网页依赖
+        run: |
+          npm ci &
+          root=$!
+          npm --prefix web ci &
+          web=$!
+          failed=0
+          wait "$root" || failed=1
+          wait "$web" || failed=1
+          exit "$failed"
       # Build with type check, then every page in the runner's Chrome with made-up numbers.
       - run: npm run web:smoke
 
