@@ -18,6 +18,8 @@ const MAX_COUNTERS = 10;
 const MAX_ROLES = 10;
 const MAX_API_KEYS = 5;
 const DAY_HOURS = 24;
+const MAX_CHANNEL_HOURS = 366 * DAY_HOURS;
+const CHANNEL_ROWS_PER_HOUR = 8;
 
 // Applied in order, each once; the file remembers how many it has had (user_version). Only ever add to
 // the end. Hours are counted since 1970, ids are text (too long for a number).
@@ -318,12 +320,26 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 
 	// The conditions for what counts in a server from hour `start` up to `end`.
 	function counts(table: 'message' | 'voice', { guildId, ignoredChannels, voiceExclude }: GuildConfig, start: number, end: number, { userId, channelId }: Scope = {}) {
-		const conditions = ['guild_id = ?', 'hour >= ?', 'hour < ?', 'channel_id NOT IN (SELECT value FROM json_each(?))'];
-		const values: Value[] = [guildId, start, end, JSON.stringify(ignoredChannels)];
+		const conditions = ['guild_id = ?'];
+		const values: Value[] = [guildId];
 		const also = (condition: string, value: Value) => {
 			conditions.push(condition);
 			values.push(value);
 		};
+		// Listing hours lets SQLite seek (guild_id, hour, channel_id) in the primary key.
+		// A range scan is cheaper for sparse periods. Stop probing once there are enough rows.
+		const hours = end - start;
+		if (channelId && !userId && hours <= MAX_CHANNEL_HOURS && one(
+			`SELECT 1 FROM ${table} WHERE guild_id = ? AND hour >= ? AND hour < ? LIMIT 1 OFFSET ?`,
+			guildId, start, end, hours * CHANNEL_ROWS_PER_HOUR,
+		)) {
+			also('hour IN (SELECT value FROM json_each(?))', JSON.stringify(Array.from({ length: hours }, (_, i) => start + i)));
+		}
+		else {
+			also('hour >= ?', start);
+			also('hour < ?', end);
+		}
+		also('channel_id NOT IN (SELECT value FROM json_each(?))', JSON.stringify(ignoredChannels));
 		if (table === 'voice') also('(state & ?) = 0', voiceExclude);
 		if (userId) also('user_id = ?', userId);
 		if (channelId) also('channel_id = ?', channelId);
