@@ -11,7 +11,6 @@ const SYSTEM_CALLER: AiCaller = { platform: 'system' };
 
 const callerScope = new AsyncLocalStorage<AiCaller>();
 
-// caller: { platform: 'discord' | 'line' | 'system', id, name, avatarUrl, trigger: 'daily' | 'command' | … }
 function withAiCaller<T>(caller: AiCaller, fn: () => T): T {
 	return callerScope.run(caller, fn);
 }

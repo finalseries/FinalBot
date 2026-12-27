@@ -41,19 +41,21 @@ const SYSTEM_PROMPT = `你是一位懂电影、也了解这位用户口味的朋
 - 全部用简体中文，除了片名和人名不夹英文。每项一到两句，整则 200 字以内。
 - 每项用上面的表情符号和标题开头，项目之间空一行；不要加总标题或结语。`;
 
-const askCounts = new Map<string, { day: string; count: number }>();
-const answers = new Map();
+let askDay = '';
+const askCounts = new Map<string, number>();
+const answers = new Map<string, { text: string; at: number }>();
+const pending = new Map<string, Promise<string>>();
 
-function underDailyLimit(userId: string) {
+function reserveAsk(userId: string) {
 	const day = new Date().toISOString().slice(0, 10);
-	const entry = askCounts.get(userId);
-	return !entry || entry.day !== day || entry.count < MAX_ASKS_PER_DAY;
-}
-
-function countAsk(userId: string) {
-	const day = new Date().toISOString().slice(0, 10);
-	const entry = askCounts.get(userId);
-	askCounts.set(userId, entry?.day === day ? { day, count: entry.count + 1 } : { day, count: 1 });
+	if (day !== askDay) {
+		askCounts.clear();
+		askDay = day;
+	}
+	const count = askCounts.get(userId) ?? 0;
+	if (count >= MAX_ASKS_PER_DAY) return false;
+	askCounts.set(userId, count + 1);
+	return true;
 }
 
 // Each source is optional: a missing article or a TMDB hiccup just leaves that part out.
@@ -95,7 +97,7 @@ async function buildPrompt(subscriber: Subscriber, details: Json, record: Pick<M
 					return `${part.title}（${String(part.release_date ?? '').slice(0, 4) || '未定'}）${mark}`;
 				})
 				.join('、')
-		: '不属于系列作品';
+		: details.belongs_to_collection ? `属于「${details.belongs_to_collection.name}」系列，暂无其他作品的资料` : '不属于系列作品';
 	const keywords = (details.keywords?.keywords ?? []).slice(0, 12).map((keyword: Json) => keyword.name);
 	const reviewLines = reviews
 		.slice(0, MAX_REVIEWS)
@@ -141,37 +143,52 @@ async function answer(interaction: import('discord.js').ButtonInteraction, subsc
 async function handleAskButton(interaction: import('discord.js').ButtonInteraction, tmdbId: number | string, fallbackRecord: Pick<MovieRecord, 'title' | 'reason'> | null = null) {
 	await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 	const userId = interaction.user.id;
+	if (!aiEnabled) {
+		await interaction.editReply({ content: 'AI 还没有设定好。' });
+		return;
+	}
 	const record = (await store.userMovies(userId))[tmdbId] ?? fallbackRecord;
 	const subscriber = await store.getSubscriber(userId);
-	if (!aiEnabled || !subscriber || !record) {
-		await interaction.editReply({ content: aiEnabled ? '找不到这则推荐的记录。' : 'AI 还没有设定好。' });
+	if (!subscriber || !record) {
+		await interaction.editReply({ content: '找不到这则推荐的记录。' });
 		return;
 	}
 
 	const key = `${userId}:${tmdbId}`;
+	const now = Date.now();
+	// Answers are inserted in completion order, so only the expired prefix needs visiting.
+	for (const [id, entry] of answers) {
+		if (now - entry.at < ANSWER_CACHE_MS) break;
+		answers.delete(id);
+	}
 	const cached = answers.get(key);
-	if (cached && Date.now() - cached.at < ANSWER_CACHE_MS) {
+	if (cached) {
 		await interaction.editReply({ content: cached.text });
 		return;
 	}
-	if (!underDailyLimit(userId)) {
-		await interaction.editReply({ content: `今天已经问了 ${MAX_ASKS_PER_DAY} 次，明天再来吧。` });
-		return;
+	let request = pending.get(key);
+	if (!request) {
+		if (!reserveAsk(userId)) {
+			await interaction.editReply({ content: `今天已经问了 ${MAX_ASKS_PER_DAY} 次，明天再来吧。` });
+			return;
+		}
+		request = answer(interaction, subscriber, tmdbId, record)
+			.then((text) => {
+				answers.set(key, { text, at: Date.now() });
+				return text;
+			})
+			.finally(() => pending.delete(key));
+		pending.set(key, request);
 	}
 
-	// Gathering the material and the AI answer take 10-20 seconds; Discord wants a reply within 3.
-	// Say so plainly (a deferred reply only shows "thinking…"), then replace it with the answer.
-	await interaction.editReply({ content: '💬 正在整理这部片的资料和评价，大约需要 10–20 秒…' });
-	countAsk(userId);
-	try {
-		const text = await answer(interaction, subscriber, tmdbId, record);
-		answers.set(key, { text, at: Date.now() });
-		await interaction.editReply(text);
-	}
-	catch (error) {
-		console.warn(`[movie] AI 怎么看 for ${tmdbId} failed:`, error.message);
-		await interaction.editReply('暂时没办法回答，请稍后再试。');
-	}
+	const [text] = await Promise.all([
+		request.catch((error) => {
+			console.warn(`[movie] AI 怎么看 for ${tmdbId} failed:`, error.message);
+			return '暂时没办法回答，请稍后再试。';
+		}),
+		interaction.editReply({ content: '💬 正在整理这部片的资料和评价，大约需要 10–20 秒…' }),
+	]);
+	await interaction.editReply(text);
 }
 
 const api = {

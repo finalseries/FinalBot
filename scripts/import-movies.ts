@@ -32,17 +32,12 @@ async function main() {
 			records++;
 		}
 	}
-	const cachePath = path.join(root, 'tmdb-cache.json');
-	if (fs.existsSync(cachePath)) {
+	for (const [namespace, file] of [['tmdb', 'tmdb-cache.json'], ['wikipedia', 'wiki-formats.json']]) {
+		const cachePath = path.join(root, file);
+		if (!fs.existsSync(cachePath)) continue;
 		const cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-		const existing = await store.readCache('tmdb', Object.keys(cache));
-		await store.writeCache('tmdb', Object.fromEntries(Object.entries(cache).filter(([key]) => !existing[key])));
-	}
-	const wikiPath = path.join(root, 'wiki-formats.json');
-	if (fs.existsSync(wikiPath)) {
-		const items = JSON.parse(fs.readFileSync(wikiPath, 'utf8'));
-		const existing = await store.readCache('wikipedia', Object.keys(items));
-		await store.writeCache('wikipedia', Object.fromEntries(Object.entries(items).filter(([key]) => !existing[key])));
+		const existing = await store.readCache(namespace, Object.keys(cache));
+		await store.writeCache(namespace, Object.fromEntries(Object.entries(cache).filter(([key]) => !existing[key])));
 	}
 	const vectorsPath = path.join(root, 'embeddings.json');
 	if (fs.existsSync(vectorsPath)) {

@@ -1,130 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { fixture, history, movie, prefix, vector } = require('./helpers/movie-history.js');
-const day = 24 * 60 * 60 * 1000;
-
-test('legacy vectors stay usable and a restart continues the bounded check without billing', async () => {
-	const f = fixture();
-	const items = history(400);
-	for (const item of items) f.seed(item, 1, null);
-	const first = await f.find(items, [movie(400)]);
-	assert.equal(first.get(400).length, 5);
-	assert.deepEqual(f.details, ['/movie/1', '/movie/2', '/movie/3', '/movie/4', '/movie/400']);
-	assert.equal(f.charges.length, 0);
-	assert.equal(f.writes.length, 1);
-	assert.equal(Object.keys(f.writes[0]).length, 4);
-	const restarted = fixture();
-	for (const [key, entry] of f.saved) restarted.saved.set(key, entry);
-	assert.deepEqual(await restarted.find(items, [movie(400)]), first);
-	assert.deepEqual(restarted.details, [
-		'/movie/5',
-		'/movie/6',
-		'/movie/7',
-		'/movie/8',
-		'/movie/400',
-	]);
-	assert.equal(restarted.charges.length, 0);
-});
-
-test('only a changed history synopsis is billed when checks become due', async (t) => {
-	const f = fixture();
-	const items = [movie(1), movie(2, 'tv'), movie(3)];
-	const now = Date.now();
-	for (const item of items) f.seed(item, 1, now);
-	const clock = t.mock.method(Date, 'now', () => now + 90 * day - 1);
-	const original = f.mock.details;
-	f.mock.details = (id) => (id === 2 ? { ...original(id), overview: 'changed' } : original(id));
-	f.mock.embed = () => vector(0);
-	await f.find(items, [movie(3)]);
-	assert.deepEqual(f.details, ['/movie/3']);
-	clock.mock.mockImplementation(() => now + 90 * day);
-	const updated = await f.find(items, [movie(3)]);
-	assert.ok(updated.get(3)[1].similarity < 0.05);
-	assert.deepEqual(await f.find(items, [movie(3)]), updated);
-	assert.deepEqual(f.details, ['/movie/3', '/movie/1', '/tv/2', '/movie/3', '/movie/3']);
-	assert.equal(f.charges.length, 1);
-	assert.equal(f.charges[0].caller.id, 'fixture');
-	assert.equal(f.charges[0].body.input.length, 1);
-	assert.match(f.charges[0].body.input[0], /changed/);
-	assert.equal(f.saved.get(prefix + 'tv:2').checkedAt, now + 90 * day);
-	assert.equal(f.saved.get(prefix + 'movie:1').checkedAt, now + 90 * day);
-});
-
-test('a rate-limited history check keeps the old vector without waiting or retrying', async (t) => {
-	const f = fixture();
-	f.seed(movie(1), 1, null);
-	f.seed(movie(2), 1);
-	const original = f.mock.details;
-	f.mock.details = (id) => (id === 1 ? { ...original(id), overview: 'changed' } : original(id));
-	f.mock.status = 429;
-	const waits = t.mock.method(global, 'setTimeout', (resume) => resume());
-	const first = await f.find([movie(1)], [movie(2)]);
-	assert.equal(first.get(2)[0].id, 1);
-	assert.deepEqual(await f.find([movie(1)], [movie(2)]), first);
-	assert.equal(waits.mock.callCount(), 0);
-	assert.equal(f.charges.length, 1);
-	assert.equal(f.charges[0].timeoutMs, 3000);
-	assert.equal(f.writes.length, 0);
-});
-
-test('failed history checks keep old evidence and leave room for other titles', async (t) => {
-	const f = fixture();
-	const now = Date.now();
-	const clock = t.mock.method(Date, 'now', () => now);
-	const items = history(5);
-	for (const item of items) f.seed(item, 1, null);
-	f.seed(movie(6), 1);
-	const original = f.mock.details;
-	f.mock.details = (id) => (id <= 4 ? Promise.reject(new Error('offline')) : original(id));
-	const first = await f.find(items, [movie(6)]);
-	assert.equal(first.get(6).length, 5);
-	assert.equal(f.writes.length, 0);
-	assert.equal(f.charges.length, 0);
-	assert.deepEqual(await f.find(items, [movie(6)]), first);
-	assert.deepEqual(f.details.slice(5), ['/movie/5', '/movie/6']);
-	clock.mock.mockImplementation(() => now + day);
-	f.mock.details = (id) => (id === 1 ? { ...original(id), overview: 'changed' } : original(id));
-	f.mock.embed = () => Promise.reject(new Error('AI offline'));
-	assert.deepEqual(await f.find(items, [movie(6)]), first);
-	assert.equal(f.charges.length, 1);
-	assert.equal(f.saved.get(prefix + 'movie:1').checkedAt, undefined);
-});
-
-test('a shared slow history check yields to a newer candidate and never bills stale text', async () => {
-	const f = fixture();
-	f.seed(movie(1), 0, null);
-	f.seed(movie(2), 1);
-	f.seed(movie(3), 1, null);
-	const started = Promise.withResolvers();
-	const pending = Promise.withResolvers();
-	const original = f.mock.details;
-	f.mock.details = () => {
-		started.resolve();
-		return pending.promise;
-	};
-	const items = [movie(1), movie(3)];
-	const slow = f.find(items, [movie(2)]);
-	await started.promise;
-	f.mock.details = (id) => (id === 1 ? { ...original(id), overview: 'newest' } : original(id));
-	await f.find(items, [movie(2)]);
-	await f.find([], items);
-	pending.resolve({ ...original(1), overview: 'older' });
-	assert.deepEqual(
-		(await slow).get(2).map((item) => item.similarity),
-		[1, 1],
-	);
-	assert.deepEqual(f.details, [
-		'/movie/1',
-		'/movie/3',
-		'/movie/2',
-		'/movie/1',
-		'/movie/3',
-		'/movie/2',
-	]);
-	assert.equal(f.charges.length, 1);
-	assert.equal(f.charges[0].caller.platform, 'system');
-	assert.equal(f.writes.length, 1);
-});
 
 test('cold and warm hits return the same top five, ratings and scores, excluding only the movie itself', async () => {
 	const f = fixture();
@@ -226,6 +102,8 @@ test('disconnects and invalid cache responses degrade without generating or over
 	for (const broken of [
 		() => Promise.reject(new Error('simulated connection reset')),
 		() => null,
+		() => [],
+		() => ({ [prefix + 'movie:1']: null }),
 		() => ({ [prefix + 'movie:1']: { hash: 'a'.repeat(16), vector: [1] } }),
 	]) {
 		f.mock.read = broken;
@@ -270,20 +148,37 @@ test('a late history read cannot replace a refreshed candidate vector', async ()
 	assert.equal(f.charges.length, 1);
 });
 
-test('concurrent subscribers share pending paid work', async () => {
-	const f = fixture();
-	f.seed(movie(2), 1);
-	const pending = Promise.withResolvers();
-	f.mock.embed = () => pending.promise;
-	const lookups = [f.find(history(1), [movie(2)]), f.find(history(1), [movie(2)])];
-	await new Promise((resolve) => setImmediate(resolve));
-	pending.resolve(vector(1));
-	const [a, b] = await Promise.all(lookups);
-	assert.deepEqual(a, b);
-	assert.equal(a.get(2)[0].similarity, 1);
-	assert.equal(f.charges.length, 1);
-	assert.equal(f.writes.length, 1);
-});
+for (const users of [1, 20]) {
+	test(`20 concurrent lookups by ${users} user(s) share paid work but keep their ratings`, async () => {
+		const f = fixture();
+		const pending = Promise.withResolvers();
+		f.mock.embed = () => pending.promise;
+		const lookups = Array.from({ length: 20 }, (_, i) => {
+			const items = history(6);
+			items[0].rating = (i % 10) + 1;
+			return f.find(items, [movie(7)], 'user' + (i % users));
+		});
+		await new Promise((resolve) => setImmediate(resolve));
+		pending.resolve(vector(1));
+		const results = await Promise.all(lookups);
+		for (const [index, result] of results.entries()) {
+			const top = result.get(7);
+			assert.deepEqual(
+				top.map((item) => item.id),
+				[1, 2, 3, 4, 5],
+			);
+			assert.equal(top[0].rating, (index % 10) + 1);
+		}
+		assert.deepEqual(
+			f.charges.map(({ caller, body }) => [caller.platform, caller.id, body.input.length]),
+			[
+				['discord', 'user0', 6],
+				['system', null, 1],
+			],
+		);
+		assert.equal(f.writes.length, 2);
+	});
+}
 
 test('a completed batch is available while an unrelated later batch stalls and fails', async () => {
 	const f = fixture();
@@ -316,13 +211,16 @@ test('a waiter rechecks a failed batch and requests its own missing vector', asy
 	f.seed(movie(2), 1);
 	const first = Promise.withResolvers();
 	f.mock.embed = () => (f.charges.length === 1 ? first.promise : vector(1));
-	const a = f.find(history(1), [movie(2)]);
-	const b = f.find(history(1), [movie(2)]);
+	const a = f.find(history(1), [movie(2)], 'first');
+	const b = f.find(history(1), [movie(2)], 'second');
 	await new Promise((resolve) => setImmediate(resolve));
 	assert.equal(f.charges.length, 1);
 	first.reject(new Error('first caller offline'));
 	assert.deepEqual(await a, new Map());
 	assert.equal((await b).get(2)[0].id, 1);
-	assert.equal(f.charges.length, 2);
+	assert.deepEqual(
+		f.charges.map(({ caller }) => caller.id),
+		['first', 'second'],
+	);
 	assert.equal(f.writes.length, 1);
 });

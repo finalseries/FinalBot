@@ -18,6 +18,8 @@ const CIRCLED = ['①', '②', '③', '④', '⑤', '⑥', '⑦', '⑧', '⑨', 
 
 let heroes = { at: 0, names: new Map() };
 const attempts = new Map();
+// Keep successful DMs separate from the admin acknowledgement while this process is running.
+const awaitingAck = new Set<string>();
 let running = false;
 
 // Chinese hero names from Valve's datafeed (the same list the site uses).
@@ -116,11 +118,17 @@ async function poll(client: import('discord.js').Client) {
 	try {
 		const queue = await dotaRequest('GET', '/notifications');
 		for (const match of queue) {
-			if (!(await deliver(client, match))) continue;
-			attempts.delete(`${match.accountId}:${match.matchId}`);
-			await dotaRequest('POST', `/notifications/${match.accountId}/${match.matchId}/sent`).catch((error) => {
+			const key = `${match.accountId}:${match.matchId}`;
+			if (!awaitingAck.has(key) && !(await deliver(client, match))) continue;
+			attempts.delete(key);
+			awaitingAck.add(key);
+			try {
+				await dotaRequest('POST', `/notifications/${match.accountId}/${match.matchId}/sent`);
+				awaitingAck.delete(key);
+			}
+			catch (error) {
 				console.warn(`[dota] Could not mark ${match.matchId} sent:`, error.message);
-			});
+			}
 		}
 	}
 	catch (error) {

@@ -144,8 +144,23 @@ test('without LinkHub configured the order is local video, then preview', async 
 	assert.deepEqual(calls, ['local-first', 'local']);
 });
 
-test('only Facebook is configured with a first rung', () => {
-	const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'media.ts'), 'utf8');
-	assert.equal(source.match(/first:/g).length, 1);
-	assert.match(source, /fetchFacebookPreview, \{ site: 'Facebook', first: fetchFacebookVideo \}/);
+test('the registered Facebook route tries the real first, gateway and preview slots in order', async (t) => {
+	const facebook = require('../services/sites/facebook.ts');
+	const gateway = require('../services/sites/linkhub.ts');
+	const calls = [];
+	const fail = (label) => async () => {
+		calls.push(label);
+		throw new Error('unavailable');
+	};
+	t.mock.method(facebook, 'fetchFacebookVideo', fail('video'));
+	t.mock.method(gateway, 'isConfigured', () => true);
+	t.mock.method(gateway, 'fetchViaLinkHub', fail('gateway'));
+	t.mock.method(facebook, 'fetchFacebookPreview', async () => {
+		calls.push('preview');
+		return { author: 'preview', text: 'post', files: [], compressed: false };
+	});
+	const { findSupportedSite } = require('../services/media.ts');
+	const result = await findSupportedSite(URL_FB).fetch(URL_FB, dir, MAX);
+	assert.equal(result.author, 'preview');
+	assert.deepEqual(calls, ['video', 'gateway', 'preview']);
 });

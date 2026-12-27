@@ -21,7 +21,7 @@ export function startReporting() {
 	window.addEventListener('error', ({ error, message }) => reportError(error ?? message));
 	window.addEventListener('unhandledrejection', ({ reason }) => reportError(reason));
 	// After an update the files an open page still wants are gone: load the new page, but never in a loop.
-	window.addEventListener('vite:preloadError', (event) => {
+	window.addEventListener('vite:preloadError', () => {
 		try {
 			if (Date.now() - Number(sessionStorage.getItem(RELOADED)) < 60 * 1000) return;
 			sessionStorage.setItem(RELOADED, String(Date.now()));
@@ -30,7 +30,7 @@ export function startReporting() {
 			// Storage is blocked, so a loop couldn't be noticed: leave it to the error page.
 			return;
 		}
-		event.preventDefault();
+		// Let the import reject. Suppressing it gives React.lazy an undefined module before navigation.
 		reloading = true;
 		window.location.reload();
 	});

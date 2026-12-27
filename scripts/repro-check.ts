@@ -383,7 +383,7 @@ function main(argv: string[], { stdout = process.stdout } = {}) {
 	try {
 		const options = parseArgs(argv);
 		if (options.help) {
-			stdout.write('usage: node scripts/repro-check.js <event.json> --feedback <feedback.json> --pubkey <key> [--seen <file>] [--originals <dir>] [--ticket-created <ISO>] [--now <ISO>] [--max-age-days N] [--key-id ID] [--skip-signature]\n');
+			stdout.write('usage: node scripts/repro-check.js <event.json> --feedback <feedback.json> --pubkey <key> [--seen <file>] [--originals <dir>] --ticket-created <ISO> [--now <ISO>] [--max-age-days N] [--key-id ID] [--skip-signature]\n');
 			return EXIT.JUDGE;
 		}
 		const seen = options.seen
