@@ -65,17 +65,17 @@ async function contentLength(url: string) {
 }
 
 // Highest-quality mp4 that fits the budget. The listed bitrates are peaks (files come out about
-// half that), so ask for each file's real size instead of estimating. When none fits, the
-// smallest one (compressed afterwards when it is the only item).
+// half that), so check actual sizes. The last variant is the fallback regardless of its size.
 async function pickVideoVariant(media: Json, budgetBytes: number) {
 	const variants = (media.video_info?.variants ?? [])
 		.filter((variant: Json) => variant.content_type === 'video/mp4')
 		.sort((a: Json, b: Json) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+	const fallback = variants.pop();
 	for (const variant of variants) {
 		const size = await contentLength(variant.url);
 		if (size && size <= budgetBytes) return variant;
 	}
-	return variants.at(-1);
+	return fallback;
 }
 
 async function downloadMediaItem(media: Json, dir: string, index: number, budgetBytes: number): Promise<MediaFile | null> {
