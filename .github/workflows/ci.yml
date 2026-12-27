@@ -7,6 +7,11 @@ on:
     tags: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      use_github_runners:
+        description: Use GitHub-hosted runners for this run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +24,14 @@ concurrency:
 jobs:
   check:
     name: lint、类型检查、测试
-    runs-on: ubuntu-latest
+    # Retry on GitHub without changing the commit. Keep forks off the org's runners.
+    runs-on: &ci-runner >-
+      ${{ github.repository == 'finalseries/FinalBot'
+          && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+          && github.run_attempt == '1'
+          && vars.CI_USE_GITHUB_RUNNERS != 'true'
+          && !inputs.use_github_runners
+          && 'blacksmith-4vcpu-ubuntu-2604' || 'ubuntu-latest' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -58,7 +70,7 @@ jobs:
 
   web:
     name: 网页能建置，每一页都打得开
-    runs-on: ubuntu-latest
+    runs-on: *ci-runner
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -84,7 +96,7 @@ jobs:
 
   image:
     name: Docker 镜像能启动
-    runs-on: ubuntu-latest
+    runs-on: *ci-runner
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

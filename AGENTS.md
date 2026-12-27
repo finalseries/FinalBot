@@ -30,7 +30,7 @@
 
 ## 公开库 PR 审查（`babysit-pr`）
 
-`finalseries/FinalBot` 是公开库。完整 CI 交给 GitHub Actions 免费云端（`.github/workflows/ci.yml`），**禁止接入 MSI 或其他自架 Runner**。
+`finalseries/FinalBot` 是公开库。CI 由 GitHub Actions 调度，三项检查默认使用 Blacksmith 托管执行器，GitHub 托管执行器作为备用（切换方法见 `docs/verification.md`），**禁止接入 MSI 或其他自架 Runner**。
 
 1. 向 `develop` 开 PR，选与开发模型不同厂商的审查模型，只贴一个标签（`review:opus`、`review:neon`、`review:astra` 或 `review:hydrogen`）。贴标后及每次重推后，在本机 PowerShell 执行一次：
 

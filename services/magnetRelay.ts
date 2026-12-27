@@ -6,29 +6,17 @@ const crypto: typeof import('node:crypto') = require('node:crypto');
 // through a signed webhook; an OpenBot agent adds it to PikPak (the bot never holds PikPak
 // credentials). Best-effort: a failure is reported to the user and never affects anything else.
 const { fetchTorrentMeta, formatBytes }: import('./magnetMeta.ts').Api = require('./magnetMeta.ts');
-const { signRequest, postSigned }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
+const { postSigned, isHttpUrl }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
 
 const EVENT_TYPE = 'bot.magnet_request';
 const DEDUPE_WINDOW_MS = 30 * 60 * 1000;
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const MAX_PENDING = 100;
 const BUTTON_PREFIX = 'magnet:';
-const SEND_TIMEOUT_MS = 10 * 1000;
-const SEND_ATTEMPTS = 2;
-const RETRY_DELAY_MS = 2000;
 const MAX_MAGNETS_PER_MESSAGE = 5;
 const MAX_MAGNET_LENGTH = 4096;
 const MAGNET_PATTERN = /magnet:\?[^\s<>]+/gi;
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-function isHttpUrl(value: unknown) {
-	try {
-		return ['http:', 'https:'].includes(new URL(value as string).protocol);
-	}
-	catch {
-		return false;
-	}
-}
 
 // The feature is on only when the allowed users (MAGNET_USER_IDS, comma separated), the webhook URL and the signing secret are all set.
 function loadConfig(env = process.env) {
@@ -88,7 +76,6 @@ interface Magnet {
 type Config = ReturnType<typeof loadConfig>;
 type State = ReturnType<typeof createState>;
 
-// A request waiting for its button.
 interface PendingRequest extends Magnet {
 	sizeBytes: number | null;
 	fileCount: number | null;
@@ -130,12 +117,7 @@ function createDeduper(windowMs = DEDUPE_WINDOW_MS, now = Date.now) {
 async function sendWebhook(config: WebhookConfig, data: Json, options: WebhookOptions = {}) {
 	// Unique per hand-off (OpenBot drops repeated delivery ids); retries inside one hand-off share it.
 	const deliveryId = `magnet-${data.infohash}-${data.message_id}-${crypto.randomBytes(4).toString('hex')}`;
-	return postSigned(config, { type: EVENT_TYPE, data, deliveryId }, {
-		timeoutMs: SEND_TIMEOUT_MS,
-		attempts: SEND_ATTEMPTS,
-		retryDelayMs: RETRY_DELAY_MS,
-		...options,
-	});
+	return postSigned(config, { type: EVENT_TYPE, data, deliveryId }, options);
 }
 
 // Requests waiting for a button press. Memory only: a bot restart or the TTL expires them.
@@ -149,9 +131,9 @@ function createPendingStore(ttlMs = PENDING_TTL_MS, now = Date.now) {
 	};
 	return {
 		create(entry: PendingRequest) {
-			prune();
 			const token = crypto.randomBytes(8).toString('hex');
 			entries.set(token, { ...entry, createdAt: now(), busy: false });
+			prune();
 			return token;
 		},
 		get(token: string) {
@@ -261,17 +243,23 @@ async function handleMagnetButton(
 	}
 	if (entry.requesterId !== interaction.user.id) return true;
 
+	if (entry.busy) {
+		await interaction.deferUpdate();
+		return true;
+	}
 	if (action === 'no') {
 		state.pending.delete(token);
 		await interaction.update({ content: '❌ 已取消，没有转交', components: [] });
 		return true;
 	}
-	if (entry.busy) {
-		await interaction.deferUpdate();
-		return true;
-	}
 	entry.busy = true;
-	await interaction.deferUpdate();
+	try {
+		await interaction.deferUpdate();
+	}
+	catch (error) {
+		entry.busy = false;
+		throw error;
+	}
 	if (state.deduper.has(entry.infohash) || state.inflight.has(entry.infohash)) {
 		state.pending.delete(token);
 		await interaction.editReply({ content: '⏭️ 这个磁力刚处理过，已略过', components: [] });
@@ -295,32 +283,30 @@ async function handleMagnetButton(
 			},
 			options.send,
 		);
-		state.deduper.add(entry.infohash);
-		state.pending.delete(token);
-		await interaction.editReply({ content: '🧲 已转交，Hana 会加入 PikPak', components: [] });
 	}
 	catch (error) {
 		entry.busy = false;
 		console.warn(`Magnet hand-off failed for ${entry.infohash}: ${error.message}`);
 		await interaction.editReply({ content: '⚠️ 转交失败，可以再按一次确认，或稍后重试' });
+		return true;
 	}
 	finally {
 		state.inflight.delete(entry.infohash);
 	}
+	state.deduper.add(entry.infohash);
+	state.pending.delete(token);
+	await interaction.editReply({ content: '🧲 已转交，Hana 会加入 PikPak', components: [] });
 	return true;
 }
 
 const api = {
-	EVENT_TYPE,
 	loadConfig,
 	parseMagnet,
 	extractMagnets,
 	createDeduper,
 	createPendingStore,
 	createState,
-	signRequest,
 	sendWebhook,
-	buildCard,
 	handleMagnetMessage,
 	handleMagnetButton,
 };

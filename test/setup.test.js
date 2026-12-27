@@ -36,6 +36,7 @@ test('the start says what is on and how to turn on the rest', () => {
 
 test('with only a token, commands that need more are not offered', () => {
 	const script = `
+		process.loadEnvFile = () => undefined;
 		const { commands } = require('./host/collectCommands.ts').collectCommands();
 		require('node:assert/strict').equal(require.cache[require.resolve('ccxt')], undefined);
 		console.log(JSON.stringify(commands.map((c) => c.data.name).sort()));
@@ -56,4 +57,12 @@ test('the web page makes up its own secret once, and refuses a short one', (t) =
 	assert.equal(sessionSecret(path.join(dir, 'data'), ''), made);
 	assert.equal(sessionSecret(dir, 'x'.repeat(32)), 'x'.repeat(32));
 	assert.throws(() => sessionSecret(dir, 'short'), /32 characters/);
+});
+
+test('the magnet status follows the same URL and allowlist checks as the relay', () => {
+	const on = (env) => listFeatures(env).find(({ name }) => name.includes('magnet')).on;
+	const config = { MAGNET_WEBHOOK_URL: 'https://example.com', MAGNET_WEBHOOK_SECRET: 'test', MAGNET_USER_IDS: '123456' };
+	assert.equal(on(config), true);
+	assert.equal(on({ ...config, MAGNET_WEBHOOK_URL: 'invalid' }), false);
+	assert.equal(on({ ...config, MAGNET_USER_IDS: 'not an id' }), false);
 });

@@ -139,7 +139,7 @@ export const useCreateKey = (guildId: string) => useMutation({
 });
 
 export const useRemoveKey = (guildId: string) => useMutation({
-	mutationFn: (name: string) => readGuild(`/api/guilds/${guildId}/keys/${encodeURIComponent(name)}`, change('DELETE')),
+	mutationFn: (name: string) => readGuild(`/api/guilds/${guildId}/keys?name=${encodeURIComponent(name)}`, change('DELETE')),
 	onSettled: refreshKeys(guildId),
 });
 

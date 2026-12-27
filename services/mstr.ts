@@ -7,7 +7,9 @@ const MSTR_KPI_URL = 'https://api.strategy.com/btc/mstrKpiData';
 const BITCOIN_KPI_URL = 'https://api.strategy.com/btc/bitcoinKpis';
 
 function parseNumber(value: unknown) {
-	const num = Number(String(value ?? '').replace(/,/g, ''));
+	const text = String(value ?? '').replace(/,/g, '').trim();
+	if (!text) return NaN;
+	const num = Number(text);
 	return Number.isFinite(num) ? num : NaN;
 }
 
