@@ -52,16 +52,7 @@ async function writeCache(namespace: string, items: Record<string, unknown>) {
 function getTaste(userId: string) {
 	return movieRequest('GET', `/taste/${part(userId)}`);
 }
-// IMDb / Rotten Tomatoes / Metacritic scores by IMDb ID. Admin queries OMDb and caches the answers.
-async function fetchPublicRatings(imdbIds: string[]) {
-	const result = {};
-	const ids = [...new Set(imdbIds)];
-	for (let i = 0; i < ids.length; i += 200) {
-		Object.assign(result, await movieRequest('POST', '/ratings', { imdbIds: ids.slice(i, i + 200) }));
-	}
-	return result;
-}
 const withSubscription = <T>(subscription: Pick<Subscriber, 'revision'>, fn: () => T): T => subscriptionContext.run(subscription, fn);
-const api = { withSubscription, getSubscriber, listSubscribers, subscribe, isNoProfile, unsubscribe, profileLink, userMovies, updateMovie, getTaste, readCache, writeCache, fetchPublicRatings };
+const api = { withSubscription, getSubscriber, listSubscribers, subscribe, isNoProfile, unsubscribe, profileLink, userMovies, updateMovie, getTaste, readCache, writeCache };
 module.exports = api;
 export type Api = typeof api;

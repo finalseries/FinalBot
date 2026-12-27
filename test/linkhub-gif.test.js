@@ -142,10 +142,12 @@ test('a GIF exactly at the limit without content-length is kept', async () => {
 });
 
 test('an existing GIF whose content-length is over the limit is not downloaded', async () => {
-	routes[GIF_URL] = () =>
-		reply(200, Buffer.alloc(2048), { 'content-type': 'image/gif', 'content-length': '2048' });
+	let cancelled = false;
+	const body = new ReadableStream({ cancel: () => { cancelled = true; } });
+	routes[GIF_URL] = () => reply(200, body, { 'content-type': 'image/gif', 'content-length': '2048' });
 	routes[MP4_URL] = mp4Route;
 	const file = await downloadItem(animatedItem(), dir, 1, 1024);
+	assert.equal(cancelled, true);
 	assert.equal(file.name, 'video-1.mp4');
 });
 

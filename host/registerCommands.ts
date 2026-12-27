@@ -9,12 +9,13 @@ const { DATA_DIR }: import('../services/env.ts').Api = require('../services/env.
 const STATE_FILE = path.join(DATA_DIR, 'registered-commands.json');
 
 interface Target {
-	rest: Pick<import('discord.js').REST, 'put'>;
+	rest: Pick<import('discord.js').REST, 'get' | 'put'>;
 	clientId: string;
 	// Without one, the commands meant for a single server are left out.
 	guildId?: string;
 	commands: BotCommand[];
 	log?: Log;
+	stateFile?: string;
 }
 
 // Commands marked `global: true` (user-installable ones like /x) are registered globally;
@@ -24,33 +25,53 @@ function splitCommands(commands: BotCommand[]) {
 	return { guild: bodies(false), global: bodies(true) };
 }
 
-// The put method fully replaces each scope with the current set.
-async function registerCommands({ rest, clientId, guildId, commands, log = console }: Target) {
-	const bodies = splitCommands(commands);
-	const names = (data: Json) => `${data.length}: ${data.map((command: Json) => command.name).join(', ')}`;
-	if (guildId) log.log(`Registered guild commands, ${names(await rest.put(Routes.applicationGuildCommands(clientId, guildId), { body: bodies.guild }))}`);
-	log.log(`Registered global commands, ${names(await rest.put(Routes.applicationCommands(clientId), { body: bodies.global }))}`);
+// Version ids let a startup detect a manual deployment from another machine.
+function versions(commands: Json) {
+	return commands.map((command: Json) => `${command.id}:${command.version}`).sort().join(',');
 }
 
-// At startup: registers the commands when their definitions changed since this bot last did, so a deploy
-// can't leave Discord showing the old ones. Never throws: the bot works with the old definitions too.
-async function syncCommands({ stateFile = STATE_FILE, ...target }: Target & { stateFile?: string }) {
-	const { clientId, guildId, commands, log = console } = target;
-	const hash = crypto.createHash('sha256').update(JSON.stringify([clientId, guildId, splitCommands(commands)])).digest('hex');
-	try {
-		if (JSON.parse(fs.readFileSync(stateFile, 'utf8')).hash === hash) return false;
+async function registerCommands({ rest, clientId, guildId, commands, log = console, stateFile = STATE_FILE }: Target, force = true) {
+	const bodies = splitCommands(commands);
+	const scopes = [];
+	if (guildId) scopes.push({ name: 'guild', route: Routes.applicationGuildCommands(clientId, guildId), body: bodies.guild });
+	scopes.push({ name: 'global', route: Routes.applicationCommands(clientId), body: bodies.global });
+	const hash = crypto.createHash('sha256').update(JSON.stringify([clientId, guildId, bodies])).digest('hex');
+	if (!force && fs.existsSync(stateFile)) {
+		let previous;
+		try {
+			previous = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+		}
+		catch {
+			// No usable record yet.
+		}
+		if (previous?.hash === hash && Array.isArray(previous.versions)) {
+			const current = await Promise.all(scopes.map(async ({ route }) => versions(await rest.get(route))));
+			if (current.every((value, i) => value === previous.versions[i])) return false;
+		}
 	}
-	catch {
-		// Never registered from here, or the file is unreadable: register again.
+
+	const registered = [];
+	for (const { name, route, body } of scopes) {
+		const data: Json = await rest.put(route, { body });
+		registered.push(versions(data));
+		log.log(`Registered ${name} commands, ${data.length}: ${data.map((command: Json) => command.name).join(', ')}`);
 	}
 	try {
-		await registerCommands(target);
 		fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-		fs.writeFileSync(stateFile, JSON.stringify({ hash }));
-		return true;
+		fs.writeFileSync(stateFile, JSON.stringify({ hash, versions: registered }));
 	}
 	catch (error) {
-		log.warn('Could not register the slash commands (retried at the next start):', error.message);
+		log.warn('Could not save the registration record:', error.message);
+	}
+	return true;
+}
+
+async function syncCommands(target: Target) {
+	try {
+		return await registerCommands(target, false);
+	}
+	catch (error) {
+		(target.log ?? console).warn('Could not register the slash commands (retried at the next start):', error.message);
 		return false;
 	}
 }

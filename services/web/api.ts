@@ -112,9 +112,7 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 
 	// The server, if statistics are on there and this viewer may see them. A server that is none of the
 	// viewer's business and one that doesn't exist look the same.
-	async function open(request: Json, id: string): Promise<{ guild: GuildInfo; seesAll: boolean } | null> {
-		const viewer = idFrom(request.query.viewer);
-		if (!guildsFor(request).includes(id)) return null;
+	async function open(request: Json, id: string, viewer: string | undefined): Promise<{ guild: GuildInfo; seesAll: boolean } | null> {
 		const [guild, access] = await Promise.all([directory.guild(id), viewer ? directory.access(id, viewer) : null]);
 		if (!guild || (viewer && !access)) return null;
 		// Whoever made a server's key may not see every channel themselves, and could name anybody as the viewer.
@@ -123,7 +121,9 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 
 	async function opened(request: Json) {
 		const id = idFrom(request.params.guild)!;
-		const found = await open(request, id);
+		const viewer = idFrom(request.query.viewer);
+		if (!guildsFor(request).includes(id)) throw notFound();
+		const found = await open(request, id, viewer);
 		if (!found) throw notFound();
 		return { id, ...found };
 	}
@@ -146,7 +146,8 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 		response.json({ version: 1, timeZone: store.timeZone, timezoneName: store.timezoneName, maxDays: MAX_DAYS, guilds: guildsFor(request).length }));
 
 	router.get('/guilds', async (request: Json, response: Json) => {
-		const found = await Promise.all(guildsFor(request).map((id) => open(request, id)));
+		const viewer = idFrom(request.query.viewer);
+		const found = await Promise.all(guildsFor(request).map((id) => open(request, id, viewer)));
 		response.json(found.flatMap((one) => (one ? [describe(one.guild)] : [])));
 	});
 

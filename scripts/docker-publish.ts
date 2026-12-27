@@ -11,7 +11,7 @@ const PLATFORM = 'linux/amd64';
 
 const tags = process.argv.slice(2);
 if (!tags.length) {
-	console.error('Usage: node scripts/docker-publish.js <tag> [more tags...]');
+	console.error('Usage: node scripts/docker-publish.ts <tag> [more tags...]');
 	process.exit(1);
 }
 

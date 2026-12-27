@@ -1,9 +1,9 @@
 import type { Json, MediaFile, MediaResult, OnStage } from '../types.ts';
 const fs: typeof import('node:fs/promises') = require('node:fs/promises');
 const path: typeof import('node:path') = require('node:path');
-const { fetchVideo, fitVideoToLimit }: import('./video.ts').Api = require('./video.ts');
-const { downloadToFile, imageExtension }: import('./download.ts').Api = require('./download.ts');
-const { mediaLog, formatMb }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
+const { fetchVideo }: import('./video.ts').Api = require('./video.ts');
+const { downloadToFile, imageExtension, attachFiles }: import('./download.ts').Api = require('./download.ts');
+const { mediaLog }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
 
 // X (Twitter) posts come from the syndication endpoint that embedded tweets use. It answers
 // without a login and returns the text, author, photos and every mp4 rendition of the videos.
@@ -78,16 +78,16 @@ async function pickVideoVariant(media: Json, budgetBytes: number) {
 	return variants.at(-1);
 }
 
-async function downloadMediaItem(media: Json, dir: string, index: number, budgetBytes: number, filePrefix: string): Promise<MediaFile | null> {
+async function downloadMediaItem(media: Json, dir: string, index: number, budgetBytes: number): Promise<MediaFile | null> {
 	if (media.type === 'video' || media.type === 'animated_gif') {
 		const variant = await pickVideoVariant(media, budgetBytes);
 		if (!variant) return null;
 		const resolution = variant.url.match(/\/(\d+x\d+)\//)?.[1] ?? '?';
 		mediaLog.info(`${media.type} ${index}: picked ${resolution} (${Math.round((variant.bitrate ?? 0) / 1000)} kbps)`);
-		const name = `${filePrefix}video-${index}.mp4`;
+		const name = `video-${index}.mp4`;
 		const filePath = path.join(dir, name);
 		await downloadToFile(variant.url, filePath, MEDIA_URL_PATTERN);
-		return { path: filePath, name, isVideo: true };
+		return { path: filePath, name, isVideo: true, durationSec: (media.video_info?.duration_millis ?? 0) / 1000 };
 	}
 
 	if (!media.media_url_https) return null;
@@ -95,7 +95,7 @@ async function downloadMediaItem(media: Json, dir: string, index: number, budget
 	const tempPath = path.join(dir, `image-${index}`);
 	const contentType = await downloadToFile(`${media.media_url_https}?name=orig`, tempPath, MEDIA_URL_PATTERN);
 	const extension = imageExtension(contentType) ?? 'jpg';
-	const name = `${filePrefix}image-${index}.${extension}`;
+	const name = `image-${index}.${extension}`;
 	const filePath = path.join(dir, name);
 	await fs.rename(tempPath, filePath);
 	return { path: filePath, name, isVideo: false };
@@ -148,37 +148,10 @@ async function fetchXPost(url: string, dir: string, maxBytes: number, onStage?: 
 	// Discord blurs SPOILER_ attachments, matching X's sensitive-media warning.
 	const filePrefix = source.possibly_sensitive ? 'SPOILER_' : '';
 
-	// A single video may be compressed to fit; with several items, keep whatever fits as-is.
-	if (items.length === 1) {
-		const file = await downloadMediaItem(items[0], dir, 1, maxBytes, filePrefix);
-		if (file?.isVideo) {
-			const durationSeconds = (items[0].video_info?.duration_millis ?? 0) / 1000;
-			const { filePath, compressed } = await fitVideoToLimit(file.path, dir, maxBytes, onStage, durationSeconds);
-			result.files.push({ path: filePath, name: `${filePrefix}video.mp4` });
-			result.compressed = compressed;
-		}
-		else if (file) {
-			result.files.push(file);
-		}
-		return result;
-	}
-
-	let totalBytes = 0;
-	for (const [index, media] of items.entries()) {
-		const file = await downloadMediaItem(media, dir, index + 1, maxBytes - totalBytes, filePrefix);
-		if (!file) continue;
-		const { size } = await fs.stat(file.path);
-		if (totalBytes + size > maxBytes) {
-			mediaLog.info(`skipping item ${index + 1} (${formatMb(size)}): over the upload limit`);
-			continue;
-		}
-		totalBytes += size;
-		result.files.push(file);
-	}
-	if (result.files.length < items.length) {
-		result.note = `共 ${items.length} 个媒体，受上传上限只附上 ${result.files.length} 个`;
-	}
-	return result;
+	return attachFiles(result, items.length, dir, maxBytes, onStage,
+		(index, remaining) => downloadMediaItem(items[index - 1], dir, index, remaining),
+		{ filePrefix },
+	);
 }
 
 const api = {
