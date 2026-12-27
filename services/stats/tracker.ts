@@ -1,6 +1,7 @@
 import type { Json } from '../types.ts';
 const { ActivityType, Events, GatewayIntentBits, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
 const { isShuttingDown, onShutdown }: import('../lifecycle.ts').Api = require('../lifecycle.ts');
+const { onMessageCreate }: import('../../host/messages.ts').Api = require('../../host/messages.ts');
 const { hubOfRoom, isHub }: import('../voiceHubs.ts').Api = require('../voiceHubs.ts');
 const { createCollector, VOICE }: import('./collector.ts').Api = require('./collector.ts');
 const { updateCounters }: import('./counters.ts').Api = require('./counters.ts');
@@ -129,7 +130,7 @@ function startTracking(client: Client) {
 			await attempt(what, () => isOn(guild.id) && work(guild));
 		}
 	};
-	client.on(Events.MessageCreate, guarded('Counting a message', onMessage));
+	onMessageCreate(client, guarded('Counting a message', onMessage));
 	client.on(Events.VoiceStateUpdate, guarded('Reading voice', onVoice));
 	if (membersIntent) {
 		client.on(Events.GuildMemberAdd, guarded('Counting joins', ({ guild }: { guild: Guild }) => {

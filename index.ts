@@ -68,6 +68,7 @@ if (mediaAutoDownloadEnabled || magnetConfig.enabled) {
 
 const { collectCommands }: import('./host/collectCommands.ts').Api = require('./host/collectCommands.ts');
 const { watchGateway }: import('./host/gateway.ts').Api = require('./host/gateway.ts');
+const { makeCache, onMessageCreate }: import('./host/messages.ts').Api = require('./host/messages.ts');
 const { createInteractionHandler }: import('./host/interactions.ts').Api = require('./host/interactions.ts');
 const { syncCommands }: import('./host/registerCommands.ts').Api = require('./host/registerCommands.ts');
 const { commands, host } = collectCommands();
@@ -76,6 +77,7 @@ for (const intent of host.intents) {
 }
 
 const client = new Client({
+	makeCache,
 	intents: clientIntents,
 	partials: clientPartials,
 	// Posts repeat text written by strangers: it must never ping @everyone or a role.
@@ -164,7 +166,7 @@ client.on(Events.GuildDelete, (guild) => {
 });
 
 if (mediaAutoDownloadEnabled) {
-	client.on(Events.MessageCreate, async (message) => {
+	onMessageCreate(client, async (message) => {
 		if (message.author.bot || isShuttingDown()) return;
 		if (message.guildId) reportActivity('discord', message.guildId);
 		if (!shouldAutoParse(message, client.autoParseChannels)) return;
@@ -174,7 +176,7 @@ if (mediaAutoDownloadEnabled) {
 }
 
 if (magnetConfig.enabled) {
-	client.on(Events.MessageCreate, (message) =>
+	onMessageCreate(client, (message) =>
 		handleMagnetMessage(message, magnetConfig, magnetState).catch((error) =>
 			console.warn('Magnet handler failed:', error.message),
 		),

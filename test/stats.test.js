@@ -102,12 +102,15 @@ test('messages are counted without bots, system messages or content', async () =
 	const { tick } = tracker.startTracking(client);
 	await tick();
 
+	let sequence = 0;
 	const message = (extra) => ({
+		id: String(++sequence),
 		guildId: G, inGuild: () => true, content: 'secret words', system: false, webhookId: null,
 		author: { id: ANN, bot: false, displayName: 'Ann', displayAvatarURL: () => null },
 		member: null, channel: guild.channels.cache.get(TEXT), ...extra,
 	});
 	client.emit(Events.MessageCreate, message());
+	client.emit(Events.MessageCreate, message({ id: '1' }));
 	client.emit(Events.MessageCreate, message({ channel: { isThread: () => true, parent: guild.channels.cache.get(TEXT) } }));
 	client.emit(Events.MessageCreate, message({ system: true }));
 	client.emit(Events.MessageCreate, message({ webhookId: '1' }));

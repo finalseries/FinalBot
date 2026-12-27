@@ -293,7 +293,8 @@ function postMediaForMessage(message: import('discord.js').Message, urls: string
 }
 
 async function autoParseMessage(message: import('discord.js').Message) {
-	const allUrls = extractMediaUrls(message.content);
+	const { content, editedTimestamp } = message;
+	const allUrls = extractMediaUrls(content);
 	const urls = allUrls.slice(0, 3);
 	if (!urls.length) return;
 	const logContext = parseLogContext('auto', message.guildId, message.author, message.member);
@@ -306,9 +307,16 @@ async function autoParseMessage(message: import('discord.js').Message) {
 	const allPosted = await postMediaForMessage(message, urls, logContext);
 	// Only delete when every link was posted and the message had nothing else in it.
 	const handledAll = allPosted && urls.length === allUrls.length;
-	if (handledAll && message.deletable && isOnlyMediaUrls(message.content)) {
-		await message.delete().catch((error: Json) => console.warn('Failed to delete media link message:', error.message));
-	}
+	if (!handledAll || !message.deletable || !isOnlyMediaUrls(content)) return;
+
+	// An evicted message stops receiving edits while the download is in progress.
+	const messages = message.channel?.messages;
+	if (!messages) return;
+	const current = messages.cache.get(message.id) === message
+		? message
+		: await messages.fetch({ message: message.id, force: true, cache: false }).catch(() => null);
+	if (!current?.deletable || current.content !== content || current.editedTimestamp !== editedTimestamp) return;
+	await current.delete().catch((error: Json) => console.warn('Failed to delete media link message:', error.message));
 }
 
 const api = {
