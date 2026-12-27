@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const zlib = require('node:zlib');
-const { createCollector, VOICE } = require('../services/stats/collector.ts');
+const { createCollector, VOICE, PRIVATE_USER } = require('../services/stats/collector.ts');
 const { drawDailyChart, scaleFor, formatTick } = require('../services/stats/chart.ts');
 
 const MINUTE = 60 * 1000;
@@ -104,9 +104,12 @@ test('the chart is a valid PNG with a bar per day', () => {
 	const length = png.readUInt32BE(png.indexOf('IDAT') - 4);
 	const lines = zlib.inflateSync(png.subarray(png.indexOf('IDAT') + 4, png.indexOf('IDAT') + 4 + length));
 	assert.equal(lines.length, 1001 * 500);
-	// The colour changes along a line through the middle of the upper bars: 13 bars, the first day is empty.
-	const line = lines.subarray(1001 * 190, 1001 * 191);
-	assert.equal(line.filter((color, x) => color === 3 && line[x - 1] !== 3).length, 13);
+	const bars = (y, color) => {
+		const line = lines.subarray(1001 * y, 1001 * (y + 1));
+		return line.filter((pixel, x) => pixel === color && line[x - 1] !== color).length;
+	};
+	assert.equal(bars(190, 3), 13);
+	assert.equal(bars(440, 4), 14);
 	for (const empty of [days.map((day) => ({ ...day, messages: 0, voiceSeconds: 0 })), days.slice(0, 1)]) assert.ok(drawDailyChart(empty).length);
 });
 
@@ -115,4 +118,32 @@ test('the scale ends on a round number at or above the highest value', () => {
 	assert.deepEqual(scaleFor(7), { step: 5, top: 10 });
 	assert.deepEqual(scaleFor(0, 1), { step: 1, top: 1 });
 	assert.deepEqual([0, 0.5, 500, 1500, 2e6].map(formatTick), ['0', '0.5', '500', '1.5K', '2M']);
+});
+
+test('ending privacy splits ongoing voice time across guilds without losing the session', () => {
+	const { collector, sent, clock } = setup();
+	const present = ['u', 'other'].map((userId) => ({ channelId: 'c', userId, state: 0 }));
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, present);
+	clock.at += 15000;
+	collector.flushBeforePublic('u');
+	clock.at += 30000;
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, []);
+	collector.flush();
+	assert.equal(sent.length, 1);
+	for (const guild of ['a', 'b']) {
+		const rows = sent[0].voice.filter(({ guildId }) => guildId === guild);
+		assert.deepEqual(rows.map(({ userId, seconds }) => [userId, seconds]), [[PRIVATE_USER, 15], ['u', 30], ['other', 45]]);
+	}
+});
+
+test('privacy changes cannot turn a stale voice roster into a new reading', () => {
+	const { collector, sent, clock } = setup();
+	collector.voiceNow('a', [{ channelId: 'c', userId: 'u', state: 0 }]);
+	collector.voiceNow('b', [{ channelId: 'c', userId: 'other', state: 0 }]);
+	clock.at += 4 * MINUTE;
+	collector.flushBeforePublic('u');
+	clock.at += 4 * MINUTE;
+	for (const guild of ['a', 'b']) collector.voiceNow(guild, []);
+	collector.flush();
+	assert.deepEqual(sent, []);
 });

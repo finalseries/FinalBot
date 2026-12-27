@@ -217,8 +217,10 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 			return response.status(201).json({ key });
 		}));
 
-		app.delete('/api/guilds/:guild/keys/:name', (request: Json, response: Json) => changes(request, response, (guildId, user) => {
-			if (!store.removeApiKey(guildId, request.params.name)) return response.status(404).json({ error: 'notFound' });
+		// A key name can be "." or "..", which a browser removes from URL paths.
+		app.delete(['/api/guilds/:guild/keys', '/api/guilds/:guild/keys/:name'], (request: Json, response: Json) => changes(request, response, (guildId, user) => {
+			const name = request.params.name ?? request.query.name;
+			if (typeof name !== 'string' || !store.removeApiKey(guildId, name)) return response.status(404).json({ error: 'notFound' });
 			console.log(`[web] ${user.id} removed an API key of ${guildId}.`);
 			return response.json({ ok: true });
 		}));

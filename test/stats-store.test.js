@@ -80,8 +80,8 @@ test('channel totals and rankings agree across sparse and busy periods over both
 		const { store, add } = open(t, { timeZone: 'Europe/London', now: () => (start + hours) * 3600000 });
 		const scope = { channelId: TEXT };
 		const row = (offset, userId = ANN, channelId = TEXT) => ({ guildId: G, hour: start + offset, channelId, userId });
-		// The previous window is shifted by 48 UTC hours. Include both edges and the first hour after each window.
-		const rows = [row(-48), row(-48 + hours), row(-48 + hours + 1), row(-1), row(0), row(hours - 1, BOB), row(hours), row(hours + 1)];
+		// Both preceding days have 24 hours. Compare through the midnight hour of the second day.
+		const rows = [row(-49), row(-48), row(-24), row(-23), row(-1), row(0), row(hours - 1, BOB), row(hours), row(hours + 1)];
 		add({
 			messages: rows.map((at) => ({ ...at, count: 1 })),
 			voice: [...rows.map((at) => ({ ...at, seconds: 10, state: 0 })), { ...row(0), seconds: 100, state: VOICE.muted }],
@@ -95,7 +95,7 @@ test('channel totals and rankings agree across sparse and busy periods over both
 		];
 		const sparse = read();
 		// Other channels make both periods dense without changing this channel's results.
-		const other = [-48, 0].flatMap((offset) => Array.from({ length: 250 }, (_, i) => row(offset, ANN, `other-${i}`)));
+		const other = [-48, 0].flatMap((offset) => Array.from({ length: 250 }, (_, i) => row(offset, i ? 'other' : ANN, `other-${i}`)));
 		add({
 			messages: other.map((at) => ({ ...at, count: 1 })),
 			voice: other.map((at) => ({ ...at, seconds: 1, state: 0 })),
@@ -110,10 +110,29 @@ test('channel totals and rankings agree across sparse and busy periods over both
 		assert.deepEqual(speakers, [{ id: ANN, name: null, avatarUrl: null, value: 20 }]);
 		const person = store.overview(G, 2, { ...scope, userId: ANN });
 		assert.deepEqual([person.messages, person.voiceSeconds], [2, 20]);
+		assert.deepEqual(person.ranks, { messages: 1, voice: 1 });
 		store.ignore(G, { channels: [TEXT] });
 		const [ignored, messages, voiceUsers] = read();
 		assert.deepEqual([ignored.messages, ignored.voiceSeconds, messages, voiceUsers], [0, 0, [], []]);
 		assert.deepEqual(ignored.previous, { messages: 0, voiceSeconds: 0 });
+	}
+});
+
+test('previous totals use the first and last local hours on both clock changes', (t) => {
+	const { store, add, clock } = open(t, { timeZone: 'Europe/London' });
+	for (const [today, start, end] of [
+		['2026-03-30T11:30Z', '2026-03-29T00:00Z', '2026-03-29T12:00Z'],
+		['2026-10-26T12:30Z', '2026-10-24T23:00Z', '2026-10-25T13:00Z'],
+	]) {
+		clock.at = Date.parse(today);
+		const first = hourOf(Date.parse(start));
+		const after = hourOf(Date.parse(end));
+		const hours = [first - 1, first, after - 1, after];
+		add({
+			messages: hours.map((at, i) => ({ ...message(2 ** i), hour: at })),
+			voice: hours.map((at, i) => ({ ...voice(10 * 2 ** i), hour: at })),
+		});
+		assert.deepEqual(store.overview(G, 1).previous, { messages: 6, voiceSeconds: 60 }, today);
 	}
 });
 
@@ -164,6 +183,17 @@ test('rankings carry names, and places', (t) => {
 	assert.equal(store.overview(G, 7).ranks, null);
 });
 
+test('a user rank compares only people in the requested channel', (t) => {
+	const { store, add } = open(t);
+	add({
+		messages: [message(3), message(2, { user: BOB }), message(8, { user: BOB, channel: LOUNGE })],
+		voice: [voice(10), voice(12, { user: BOB }), { ...voice(30), channelId: TEXT }],
+	});
+	assert.deepEqual(store.overview(G, 7, { userId: ANN }).ranks, { messages: 2, voice: 1 });
+	assert.equal(store.overview(G, 7, { userId: ANN, channelId: TEXT }).ranks.messages, 1);
+	assert.equal(store.overview(G, 7, { userId: ANN, channelId: LOUNGE }).ranks.voice, 2);
+});
+
 test('member readings keep the last size of the hour and add up who came and went', (t) => {
 	const { store, add } = open(t);
 	const at = { guildId: G, hour: hour() };
@@ -171,7 +201,6 @@ test('member readings keep the last size of the hour and add up who came and wen
 	add({ members: [{ ...at, members: 11, online: 4, joins: 1 }] });
 	add({ members: [{ ...at, joins: 2 }] });
 	assert.deepEqual(store.overview(G, 7).members, { count: 11, change: 1, onlineAverage: 3, onlinePeak: 4, joins: 3, leaves: null });
-	assert.equal(store.overview(G, 7).members.count, 11);
 });
 
 test('private people stay in the totals only', (t) => {
@@ -257,12 +286,17 @@ test('the file is kept, shared by two processes, and never opened by an older ve
 	const file = path.join(dir, 'new', 'stats.db');
 	const options = { now: () => NOW, timeZone: 'Asia/Taipei' };
 	const bot = createStore(file, options);
-	const web = createStore(file, options);
+	const { execFileSync } = require('node:child_process');
 	bot.turnOn(G);
 	bot.add({ messages: [message(3)], voice: [], activities: [], members: [], users: [], channels: [] });
-	assert.equal(web.overview(G, 7).messages, 3);
+	const result = execFileSync(process.execPath, ['-e', `
+		const { createStore } = require(process.argv[1]);
+		const web = createStore(process.argv[2], { now: () => ${NOW}, timeZone: 'Asia/Taipei' });
+		console.log(web.overview('${G}', 7).messages);
+		web.close();
+	`, require.resolve('../services/stats/store.ts'), file], { encoding: 'utf8' });
+	assert.equal(result.trim(), '3');
 	bot.close();
-	web.close();
 	const again = createStore(file, options);
 	assert.equal(again.overview(G, 7).messages, 3);
 	again.close();

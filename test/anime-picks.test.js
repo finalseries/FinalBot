@@ -30,8 +30,6 @@ test('anime cards use the Trakt target saved by admin for each pick', async (t) 
 		};
 	});
 	const { recommend, handleAnimePickInteraction } = require('../services/anime/picks.ts');
-	// Advance the progress polling loop without connecting to Discord or admin.
-	t.mock.method(global, 'setTimeout', (callback) => setImmediate(callback));
 
 	for (const [pick, target] of Object.entries(targets)) {
 		const { payload } = await recommend('42', { pick });

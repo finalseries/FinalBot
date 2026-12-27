@@ -449,6 +449,15 @@ test('a link that failed completely is not retried for 5 minutes; a success clea
 	assert.equal(base.calls, 3, 'the success cleared the cooldown');
 });
 
+test('a success from a concurrent request clears an active cooldown', () => {
+	const state = createRepairState(clock);
+	const key = normalizeUrlKey(URL_A);
+	state.recordFailure('YouTube', key);
+	assert.equal(state.isCoolingDown(key), true);
+	state.recordSuccess('YouTube', key);
+	assert.equal(state.isCoolingDown(key), false);
+});
+
 test('the cooldown table drops expired entries and never grows past 200', () => {
 	const state = createRepairState(clock);
 	for (let i = 0; i < 250; i++) state.recordFailure('X', `link-${i}`);
@@ -539,7 +548,14 @@ test('with the real ffprobe: an audio-only mp4 is rejected and a real video pass
 	assert.equal(second.calls, 1, 'the audio-only file was rejected, the real video accepted');
 });
 
-test('a repair rung that is disabled or not configured is silently skipped', async () => {
+test('a disabled repair rung stays disabled even after an empty file', async () => {
+	const base = rung('local', throwEmpty);
+	const repair = rung('local-alt', good, { repair: true, enabled: false });
+	await assert.rejects(chainOf([base, repair])(URL_A, dir, MAX), { code: 'EMPTY_FILE' });
+	assert.equal(repair.calls, 0);
+});
+
+test('a gateway that is not configured is silently skipped', async () => {
 	const linkhub = rung('linkhub', throwEmpty, { enabled: false });
 	const local = rung('local', good);
 	const result = await chainOf([linkhub, local])(URL_A, dir, MAX);
