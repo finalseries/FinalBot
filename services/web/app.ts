@@ -17,7 +17,7 @@ import type { Store } from '../stats/store.ts';
 // are a server's API keys.
 
 type Discord = ReturnType<import('./discord.ts').Api['createDiscord']>;
-type Numbers = Pick<Store, 'addApiKey' | 'apiKeys' | 'removeApiKey' | 'enabledGuilds' | 'overview' | 'heatmap' | 'top' | 'timezoneName'>;
+type Numbers = Pick<Store, 'addApiKey' | 'apiKeys' | 'removeApiKey' | 'enabledGuilds' | 'isEnabled' | 'overview' | 'heatmap' | 'top' | 'timezoneName'>;
 
 const SESSION = 'finalbot_session';
 const LOGIN = 'finalbot_login';
@@ -122,10 +122,14 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		response.json({ ok: true });
 	});
 
-	// The servers this person manages that also turned statistics on.
-	async function visibleGuilds({ token, user }: { token: string; user: DiscordUser }) {
+	function managedGuilds({ token, user }: { token: string; user: DiscordUser }) {
 		// By sign-in, not by person: one that was revoked must not live on another's answer.
-		const managed = await guildsOf(`${user.id}:${token}`, () => discord!.guilds(token));
+		return guildsOf(`${user.id}:${token}`, () => discord!.guilds(token));
+	}
+
+	// Check the current settings in one query even for people who manage many servers.
+	function visibleGuilds(managed: ManagedGuild[]) {
+		if (managed.length === 1) return store.isEnabled(managed[0].id) ? managed : [];
 		const on = new Set(store.enabledGuilds());
 		return managed.filter(({ id }) => on.has(id));
 	}
@@ -155,7 +159,7 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 	app.get('/api/me', async (request: Json, response: Json) => {
 		const session = discord && sessionOf(request);
 		if (!session) return response.json({ user: null, loginReady: Boolean(discord), guilds: [], ...page });
-		const guilds = await visibleGuilds(session);
+		const guilds = visibleGuilds(await managedGuilds(session));
 		return response.json({ user: session.user, loginReady: true, guilds: guilds.map(({ id, name, icon }) => ({ id, name, icon })), ...page });
 	});
 
@@ -163,8 +167,8 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 	const reads = async (request: Json, response: Json, read: (guild: ManagedGuild, days: number) => Promise<Json>) => {
 		const session = discord && sessionOf(request);
 		if (!session) return response.status(401).json({ error: 'signedOut' });
-		const guild = (await visibleGuilds(session)).find(({ id }) => id === request.params.guild);
-		if (!guild) return response.status(404).json({ error: 'notFound' });
+		const guild = (await managedGuilds(session)).find(({ id }) => id === request.params.guild);
+		if (!store.isEnabled(request.params.guild) || !guild) return response.status(404).json({ error: 'notFound' });
 		const days = Number(request.query.days ?? 14);
 		if (!DAYS.includes(days)) return response.status(400).json({ error: 'badRequest' });
 		return response.json(await read(guild, days));
@@ -193,7 +197,7 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		const session = discord && sessionOf(request);
 		if (!session) return response.status(401).json({ error: 'signedOut' });
 		const id = request.params.guild;
-		if (!store.enabledGuilds().includes(id) || !(await discord!.guilds(session.token)).some((guild) => guild.id === id)) return response.status(404).json({ error: 'notFound' });
+		if (!store.isEnabled(id) || !(await discord!.guilds(session.token)).some((guild) => guild.id === id)) return response.status(404).json({ error: 'notFound' });
 		return change(id, session.user);
 	};
 
