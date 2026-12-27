@@ -20,6 +20,18 @@ const RUN_LIMIT = 200;
 // Whoever left, or already had the role: looked at again after this.
 const SKIP_MS = 6 * 60 * 60 * 1000;
 const skipUntil = new Map<string, number>();
+let nextExpiry = Infinity;
+
+function clearExpiredSkips() {
+	if (!skipUntil.size) return;
+	const now = Date.now();
+	if (now < nextExpiry) return;
+	nextExpiry = Infinity;
+	for (const [key, until] of skipUntil) {
+		if (until <= now) skipUntil.delete(key);
+		else nextExpiry = Math.min(nextExpiry, until);
+	}
+}
 
 function roleProblem(role: Role): string | null {
 	if (role.id === role.guild.id) return '不能用 @everyone';
@@ -43,7 +55,10 @@ async function giveRole(role: Role, userId: string) {
 	const member = await fetchMember(role.guild, userId);
 	// Already there: somebody else gave it, so it isn't the bot's to take back.
 	if (!member || member.roles.cache.has(role.id)) {
-		skipUntil.set(key, Date.now() + SKIP_MS);
+		const until = Date.now() + SKIP_MS;
+		skipUntil.set(key, until);
+		// A clock rollback can make the newest entry expire first.
+		nextExpiry = Math.min(nextExpiry, until);
 		return false;
 	}
 	await member.roles.add(role, '活跃身分组：达到条件');
@@ -78,7 +93,7 @@ async function updateRole(role: Role, { add, remove }: { add: string[]; remove: 
 }
 
 async function updateRoles(guild: Guild) {
-	for (const [key, until] of skipUntil) if (until <= Date.now()) skipUntil.delete(key);
+	clearExpiredSkips();
 	for (const change of getStore().roleChanges(guild.id)) {
 		const role = guild.roles.cache.get(change.roleId);
 		if (!role) {
