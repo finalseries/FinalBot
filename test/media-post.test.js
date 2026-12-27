@@ -78,13 +78,11 @@ test('the retry shows its own status text', async () => {
 });
 
 test('a link that recovers through the retry is posted once and logged as a success', async () => {
-	fakeMedia.impl = async () => {
-		const file = path.join(dir, 'video.mp4');
-		fs.writeFileSync(file, Buffer.alloc(20000, 1));
-		return mediaFrom({ files: [{ path: file, name: 'video.mp4' }], author: '', text: '', compressed: false });
-	};
+	const counter = { runs: 0 };
+	fakeMedia.impl = async (url, maxBytes, onStage) => mediaFrom(await ladder(counter)(url, dir, maxBytes, onStage));
 	const { updates, promise } = run();
 	assert.equal(await promise, true);
+	assert.equal(counter.runs, 1);
 	assert.equal(reports.length, 1);
 	assert.equal(reports[0].result, 'success');
 	assert.equal(updates.filter((u) => u && u.files).length, 1, 'uploaded exactly once');
@@ -172,6 +170,8 @@ test('a restart tells the chat about a link that is still being worked on', asyn
 	assert.match(reports[before].error_message, /interrupted/);
 	finish(new Error('killed'));
 	await posting;
+	assert.equal(reports.length, before + 1);
+	assert.match(edits.at(-1).content, /重新启动/);
 	const count = edits.length;
 	await finishActivePosts(0);
 	assert.equal(edits.length, count, 'a finished link is no longer tracked');

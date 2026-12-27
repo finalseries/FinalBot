@@ -192,13 +192,14 @@ function createStore(options: StoreOptions = {}) {
 		},
 
 		findContextByMessage(messageId: string) {
-			return data.contexts.findLast((context: Json) => context.message_id === messageId) ?? null;
+			const t = now();
+			return data.contexts.findLast((context) => context.message_id === messageId && t - context.at < contextTtlMs) ?? null;
 		},
 
 		// The newest result of this link that this user asked for, within the window.
 		findRecentContext({ userId, urlKey, withinMs }: { userId: string; urlKey: string; withinMs: number }) {
 			const t = now();
-			return data.contexts.findLast((context: Json) => context.user_id === userId && context.url_key === urlKey && t - context.at < withinMs) ?? null;
+			return data.contexts.findLast((context: Json) => context.user_id === userId && context.url_key === urlKey && t - context.at < Math.min(withinMs, contextTtlMs)) ?? null;
 		},
 
 		createReport(fields: ReportFields) {

@@ -87,7 +87,7 @@ async function main() {
 	let result;
 	const stages: MediaStage[] = [];
 	try {
-		// Versions from before the move to TypeScript have media.ts.
+		// Versions from before the move to TypeScript have media.js.
 		const typed = path.join(tree, 'services', 'media.ts');
 		const media = require(fs.existsSync(typed) ? typed : path.join(tree, 'services', 'media.js'));
 		if (!media.findSupportedSite(url)) {

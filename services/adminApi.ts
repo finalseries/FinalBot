@@ -22,21 +22,19 @@ const LOG_RETRY_MS = 30 * 1000;
 const LOG_BATCH_SIZE = 500;
 const LOG_QUEUE_LIMIT = 5000;
 const MAX_LOG_TEXT_LENGTH = 10000;
-type LogKind = 'parse' | 'runtime' | 'voice' | 'ai';
+type LogKind = 'parse' | 'runtime' | 'voice';
 
 const LOG_PATHS: Record<LogKind, string> = {
 	parse: '/parse-log/report',
 	runtime: '/runtime-log/report',
 	voice: '/voice-session/report',
-	// The AI call log lives in the admin's own plugin (AI管理), not under the bot's API.
-	ai: '/api/v1/ai_usage/internal/call/report',
 };
 
 const enabled = Boolean(ADMIN_API_URL && ADMIN_API_TOKEN);
 const lastActivityAt = new Map<string, number>();
 // Which site's link is being parsed, so runtime logs printed along the way can be filtered by site.
 const logScope = new AsyncLocalStorage<{ site: string | null }>();
-const logQueues: Record<LogKind, object[]> = { parse: [], runtime: [], voice: [], ai: [] };
+const logQueues: Record<LogKind, object[]> = { parse: [], runtime: [], voice: [] };
 let flushTimer: NodeJS.Timeout | null = null;
 let flushing: Promise<void> | null = null;
 
@@ -73,8 +71,6 @@ async function post(path: string, body: unknown): Promise<Json> {
 	const result = await send(path, body);
 	return result.ok ? result.data : null;
 }
-
-// group: { external_id, name, icon_url, member_count }
 
 // Every group the bot is in on this platform; ones missing from the list are marked as left.
 function syncGroups(platform: Platform, groups: AdminGroup[]) {
@@ -113,6 +109,11 @@ async function reportActivity(platform: Platform, externalId: string, loadGroup?
 // snapshot: the result of services/portfolio.ts getPortfolioSnapshot('all').
 // Only totals per account are sent; holdings stay in the bot.
 function reportPortfolio(snapshot: Awaited<ReturnType<import('./portfolio.ts').Api['getPortfolioSnapshot']>>) {
+	// A partial subtotal must not replace the last complete balance in admin.
+	if (snapshot.failures.length || !snapshot.exchanges.length) {
+		console.warn('Skipped incomplete portfolio report:', snapshot.failures.join(', ') || 'no accounts');
+		return;
+	}
 	return post('/portfolio/report', {
 		total_twd: snapshot.totalTwd,
 		total_usdt: snapshot.total,
@@ -123,7 +124,7 @@ function reportPortfolio(snapshot: Awaited<ReturnType<import('./portfolio.ts').A
 			type: account.type,
 			total: account.type === 'futures' ? account.usdtTotal : account.total,
 		})),
-		failures: snapshot.failures ?? [],
+		failures: snapshot.failures,
 		occurred_at: snapshot.generatedAt,
 	});
 }
@@ -158,7 +159,7 @@ function enqueueLog(kind: LogKind, entry: object) {
 	const queue = logQueues[kind];
 	queue.push({ ...entry, occurred_at: new Date().toISOString() });
 	if (queue.length > LOG_QUEUE_LIMIT) queue.splice(0, queue.length - LOG_QUEUE_LIMIT);
-	scheduleFlush(LOG_FLUSH_MS);
+	if (!flushing) scheduleFlush(LOG_FLUSH_MS);
 }
 
 async function sendQueuedLogs() {
@@ -168,29 +169,27 @@ async function sendQueuedLogs() {
 			const batch = queue.splice(0, LOG_BATCH_SIZE);
 			const result = await send(LOG_PATHS[kind], { logs: batch });
 			if (!result.ok && result.retryable) {
-				queue.unshift(...batch);
+				// New arrivals win over the oldest rows of the failed batch.
+				const room = LOG_QUEUE_LIMIT - queue.length;
+				if (room > 0) queue.unshift(...batch.slice(-room));
 				retryLater = true;
 			}
 		}
 	}
-	if (Object.values(logQueues).some((queue) => queue.length)) {
-		scheduleFlush(retryLater ? LOG_RETRY_MS : LOG_FLUSH_MS);
-	}
+	return retryLater;
 }
 
 // Concurrent callers share the flush already in progress.
 function flushLogs() {
 	clearTimeout(flushTimer ?? undefined);
 	flushTimer = null;
-	flushing ??= sendQueuedLogs().finally(() => {
+	flushing ??= sendQueuedLogs().then((retryLater) => {
 		flushing = null;
+		if (Object.values(logQueues).some((queue) => queue.length)) scheduleFlush(retryLater ? LOG_RETRY_MS : LOG_FLUSH_MS);
 	});
 	return flushing;
 }
 
-// entry: { platform, source: 'auto' | 'command', group_external_id, user_external_id, user_name,
-//          url, site, result: 'success' | 'failed' | 'busy', error_message, duration_ms,
-//          file_count, compressed }
 // The admin rejects a whole batch if any field is over its column size, so clip them here.
 function reportParse(entry: ParseEntry) {
 	enqueueLog('parse', {
@@ -206,8 +205,6 @@ function withLogSite<T>(site: string | null | undefined, fn: () => T): T {
 	return logScope.run({ site: site ?? null }, fn);
 }
 
-// session: { guild_external_id, channel_external_id, channel_name, user_external_id, user_name, user_avatar_url,
-//            joined_at, joined_time_estimated, left_at, duration_seconds, end_reason: 'leave' | 'move' | 'restart' }
 function reportVoiceSession(session: VoiceSession) {
 	enqueueLog('voice', {
 		...session,
@@ -215,16 +212,6 @@ function reportVoiceSession(session: VoiceSession) {
 		user_name: session.user_name?.slice(0, 128) ?? null,
 		// Avatar URLs are well under the 512 limit; drop one that somehow isn't rather than lose the entry.
 		user_avatar_url: session.user_avatar_url?.length! <= 512 ? session.user_avatar_url : null,
-	});
-}
-
-// call: see services/aiUsage.ts. Strings are clipped to the admin's column sizes.
-function reportAiCall(call: Json) {
-	enqueueLog('ai', {
-		...call,
-		user_name: call.user_name?.slice(0, 128) ?? null,
-		user_avatar_url: call.user_avatar_url?.length <= 512 ? call.user_avatar_url : null,
-		error_message: truncate(call.error_message),
 	});
 }
 
@@ -251,17 +238,24 @@ function installConsoleCapture(source: string) {
 
 // The parts of admin the bot reads from and depends on: unlike logs, failures must propagate.
 // timeoutMs: longer for calls admin forwards to slow third parties (Trakt pages, the Wikimedia queue).
+async function request(method: string, path: string, body: unknown, timeoutMs: number, failed: string): Promise<Json> {
+	const response = await fetch(ADMIN_API_URL + path, {
+		method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+		signal: AbortSignal.timeout(timeoutMs),
+	});
+	const result = await response.json().catch(() => null);
+	if (!response.ok || !result?.success) {
+		const message = result?.msg || (typeof result?.detail === 'string' ? result.detail : '');
+		throw new Error(`${failed} (HTTP ${response.status}${message ? `: ${message}` : ''}).`);
+	}
+	return result.data;
+}
+
 function createRequest(prefix: string, name: string, failed: string) {
-	return async (method: string, path: string, body?: unknown, timeoutMs = 15000): Promise<Json> => {
+	return async (method: string, path: string, body?: unknown, timeoutMs = 15000) => {
 		if (!enabled) throw new Error(`${name} requires ADMIN_API_URL and ADMIN_API_TOKEN.`);
-		const response = await fetch(ADMIN_API_URL + '/api/v1/bot/internal' + prefix + path, {
-			method, headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
-			...(body === undefined ? {} : { body: JSON.stringify(body) }),
-			signal: AbortSignal.timeout(timeoutMs),
-		});
-		const result = await response.json().catch(() => null);
-		if (!response.ok || !result?.success) throw new Error(`${failed} (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-		return result.data;
+		return request(method, '/api/v1/bot/internal' + prefix + path, body, timeoutMs, failed);
 	};
 }
 
@@ -273,14 +267,7 @@ const dotaRequest = createRequest('/dota', 'DotaHub', 'DotaHub request failed');
 // Resolves to { status, body } — the provider's own status (null when unreachable) and answer.
 async function aiGatewayRequest(path: string, body: unknown, timeoutMs: number): Promise<{ status: number | null; body: Json }> {
 	if (!enabled) throw new Error('AI calls require ADMIN_API_URL and ADMIN_API_TOKEN.');
-	const response = await fetch(ADMIN_API_URL + '/api/v1/ai_usage/internal/ai' + path, {
-		method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Bot-Token': ADMIN_API_TOKEN },
-		body: JSON.stringify(body),
-		signal: AbortSignal.timeout(timeoutMs),
-	});
-	const result = await response.json().catch(() => null);
-	if (!response.ok || !result?.success) throw new Error(`AI gateway request failed (HTTP ${response.status}${result?.msg ? `: ${result.msg}` : ''}).`);
-	return result.data;
+	return request('POST', '/api/v1/ai_usage/internal/ai' + path, body, timeoutMs, 'AI gateway request failed');
 }
 
 const api = {
@@ -295,7 +282,6 @@ const api = {
 	reportActivity,
 	reportParse,
 	reportVoiceSession,
-	reportAiCall,
 	reportPortfolio,
 	reportDependencies,
 	withLogSite,

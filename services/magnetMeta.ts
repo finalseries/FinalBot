@@ -25,7 +25,6 @@ export interface TorrentMeta {
 }
 
 // Minimal bencode reader. Byte strings come back as Buffers, dictionary keys as latin1 strings.
-// When `topLevel` is set, the byte range of the root dictionary's "info" value is recorded.
 // span: where the byte range of the root "info" value is recorded.
 function readValue(buf: Buffer, start: number, depth: number, span: InfoSpan | null): [value: Json, next: number] {
 	if (depth > MAX_NESTING || start >= buf.length) throw new Error('malformed bencode');
@@ -162,6 +161,6 @@ function formatBytes(bytes: number) {
 	return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 }
 
-const api = { DEFAULT_SOURCE, parseTorrent, fetchTorrentMeta, formatBytes };
+const api = { parseTorrent, fetchTorrentMeta, formatBytes };
 module.exports = api;
 export type Api = typeof api;
