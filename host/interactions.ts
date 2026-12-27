@@ -12,13 +12,26 @@ type Interaction = import('discord.js').Interaction;
 
 function createRateLimiter({ limit = RATE_LIMIT, windowMs = RATE_WINDOW_MS, now = Date.now } = {}) {
 	const uses = new Map<string, number[]>();
+	let previous = -Infinity;
+	let nextSweep = -Infinity;
 	// Returns 0 when allowed, else how many ms to wait.
 	return function take(userId: string) {
 		const t = now();
-		for (const [id, times] of uses) {
-			if (times[times.length - 1] <= t - windowMs) uses.delete(id);
+		// Sweep once per window. On rollback, finish expiring users at the old time first.
+		if (t >= nextSweep || t < previous) {
+			const cutoff = Math.max(t, previous) - windowMs;
+			for (const [id, times] of uses) {
+				if (times[times.length - 1] <= cutoff) uses.delete(id);
+			}
+			nextSweep = t + windowMs;
 		}
-		const recent = (uses.get(userId) ?? []).filter((at) => at > t - windowMs);
+		previous = t;
+
+		// The last acceptance expires the whole entry, even if earlier timestamps are larger.
+		const times = uses.get(userId);
+		const cutoff = t - windowMs;
+		const recent =
+			times && times[times.length - 1] > cutoff ? times.filter((at) => at > cutoff) : [];
 		if (recent.length >= limit) return recent[0] + windowMs - t;
 		uses.set(userId, [...recent, t]);
 		return 0;
