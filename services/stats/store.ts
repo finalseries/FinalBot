@@ -161,6 +161,13 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 	const isPublicChannel = (guildId: string, channelId: string) =>
 		Boolean(one('SELECT 1 FROM channel WHERE guild_id = ? AND channel_id = ? AND public = 1', guildId, channelId));
 
+	// Descriptions only need the start time, even if statistics were switched off during the directory lookup.
+	function guildSince(guildId: string): number {
+		const row = one('SELECT created_at FROM guild WHERE guild_id = ?', guildId);
+		if (!row) throw new Error(`Statistics are not turned on in ${guildId}.`);
+		return row.created_at;
+	}
+
 	// null: statistics were never turned on there.
 	function guildConfig(guildId: string): GuildConfig | null {
 		const row = one('SELECT * FROM guild WHERE guild_id = ?', guildId);
@@ -484,7 +491,7 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		addApiKey, apiKeys, apiKeyGuild, removeApiKey, isPublicChannel,
 		isEnabled, enabledGuilds, isPrivate, guildConfig, turnOn, turnOff, ignore, deleteGuild, setPrivate,
 		addCounter, removeCounter, setRole, removeRole,
-		add, overview, heatmap, top, roleChanges, saveGrants,
+		add, guildSince, overview, heatmap, top, roleChanges, saveGrants,
 		close: () => db.close(),
 	};
 }
