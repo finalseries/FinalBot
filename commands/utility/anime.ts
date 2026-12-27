@@ -2,7 +2,6 @@ const {
 	SlashCommandBuilder,
 	ApplicationIntegrationType,
 	InteractionContextType,
-	MessageFlags,
 }: typeof import('discord.js') = require('discord.js');
 const { moviesEnabled }: import('../../services/movies/recommender.ts').Api = require('../../services/movies/recommender.ts');
 const picks: import('../../services/anime/picks.ts').Api = require('../../services/anime/picks.ts');
@@ -18,20 +17,7 @@ async function recommend(interaction: import('discord.js').ChatInputCommandInter
 		length: interaction.options.getString('length') ?? undefined,
 		airing: interaction.options.getBoolean('airing') ?? false,
 	};
-	try {
-		const { payload, pickId } = await picks.recommend(interaction.user.id, filters, (text: string) => interaction.editReply(text));
-		const message = await interaction.editReply(payload);
-		picks.rememberMessage(pickId, message);
-	}
-	catch (error) {
-		const text = picks.explain(error);
-		if (!text) {
-			console.warn('[anime] Recommend failed:', error.message);
-			await interaction.editReply('推荐失败了，请稍后再试。');
-			return;
-		}
-		await interaction.editReply(text);
-	}
+	await picks.replyWithPick(interaction, filters);
 }
 
 module.exports = {
@@ -54,10 +40,6 @@ module.exports = {
 		.setContexts(InteractionContextType.Guild, InteractionContextType.BotDM, InteractionContextType.PrivateChannel),
 
 	async execute(interaction: import('discord.js').ChatInputCommandInteraction) {
-		if (!moviesEnabled) {
-			await interaction.reply({ content: '推荐还没有设定好（缺少 TMDB 或 Trakt 的 API key）。', flags: MessageFlags.Ephemeral });
-			return;
-		}
 		// Public on purpose: the card and its buttons stay in the channel, like /movie recommend.
 		await interaction.deferReply();
 		await recommend(interaction);

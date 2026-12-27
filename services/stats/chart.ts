@@ -17,7 +17,6 @@ const PLOT = { left: 100, right: 24, top: 56, bottom: 44 };
 const TEXT_SCALE = 3;
 
 // Palette indexes.
-const BACKGROUND = 0;
 const GRID = 1;
 const TEXT = 2;
 const MESSAGES = 3;
@@ -159,7 +158,6 @@ function drawPanel(canvas: ReturnType<typeof createCanvas>, offset: number, titl
 function drawDailyChart(days: Day[]): Buffer {
 	const height = PANEL_HEIGHT * 2;
 	const canvas = createCanvas(WIDTH, height);
-	canvas.pixels.fill(BACKGROUND);
 	drawPanel(canvas, 0, 'MESSAGES PER DAY', MESSAGES, 1, days.map(({ date, messages }) => ({ date, value: messages })));
 	drawPanel(canvas, PANEL_HEIGHT, 'VOICE HOURS PER DAY', VOICE, 0, days.map(({ date, voiceSeconds }) => ({ date, value: voiceSeconds / 3600 })));
 	return encodePng(canvas.pixels, WIDTH, height);

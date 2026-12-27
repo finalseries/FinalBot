@@ -16,7 +16,7 @@ const {
 const { findSupportedSite }: import('./media.ts').Api = require('./media.ts');
 const { normalizeUrlKey }: import('./sites/chain.ts').Api = require('./sites/chain.ts');
 const { createStore, DAY_MS }: import('./botReportStore.ts').Api = require('./botReportStore.ts');
-const { postSigned }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
+const { postSigned, isHttpUrl }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
 
 // "Report a bot problem": a user tells the bot that a result was wrong (empty file, wrong video, parse
 // failed, no answer). Three entrances share one form: the message command "回报 bot 问题" (any message the
@@ -94,15 +94,6 @@ type ReportInteraction =
 	| import('discord.js').ChatInputCommandInteraction
 	| import('discord.js').ModalSubmitInteraction;
 
-function isHttpUrl(value: unknown) {
-	try {
-		return ['http:', 'https:'].includes(new URL(value as string).protocol);
-	}
-	catch {
-		return false;
-	}
-}
-
 function positiveInt(value: unknown, fallback: number) {
 	const number = Number(value);
 	return Number.isInteger(number) && number > 0 ? number : fallback;
@@ -153,6 +144,7 @@ const IDENTITY_PARAMS = {
 	v: /^(?:[\w-]{11}|\d{1,25})$/,
 	p: /^\d{1,4}$/,
 	id: /^\d{1,25}$/,
+	fbid: /^\d{1,25}$/,
 	story_fbid: /^(?:\d{1,25}|pfbid[0-9A-Za-z]{10,80})$/,
 };
 
@@ -303,8 +295,6 @@ interface Target {
 	url: string | null;
 	site: string | null;
 	context: ResultContext | null;
-	matched: boolean;
-	pending?: string;
 	contextMissing?: boolean;
 	messageCreatedAt?: string | null;
 	targetMessageId?: string;
@@ -331,6 +321,7 @@ function createFeature(options: FeatureOptions = {}) {
 	// messages the bot has no record of. Keyed by person and message, bounded like the /report tokens.
 	const messageLinks = new Map<string, MessageLink & { at: number }>();
 	const inFlight = new Set<string>();
+	const delivering = new Set<Report['id']>();
 
 	function getStore(): ReportStore {
 		if (!store) store = createStore({ now });
@@ -399,6 +390,17 @@ function createFeature(options: FeatureOptions = {}) {
 	}
 
 	async function deliver(report: Report) {
+		if (delivering.has(report.id) || !['pending', 'failed'].includes(report.delivery.status)) return false;
+		delivering.add(report.id);
+		try {
+			return await sendReport(report);
+		}
+		finally {
+			delivering.delete(report.id);
+		}
+	}
+
+	async function sendReport(report: Report) {
 		const attempts = report.delivery.attempts;
 		const deliveryId = deliveryIdFor(config.deliveryPrefix ?? '', report.id, attempts);
 		getStore().setDelivery(report.id, { attempts: attempts + 1, last_at: now() });
@@ -536,7 +538,7 @@ function createFeature(options: FeatureOptions = {}) {
 
 		let archiveReason = null;
 		let archiveDetail = null;
-		const known = (context && target.matched) || target.contextMissing;
+		const known = context || target.contextMissing;
 		if (!known) {
 			archiveReason = target.noLink ? ARCHIVE_REASONS.NO_LINK : ARCHIVE_REASONS.NOT_RECENT;
 			archiveDetail = target.noLink ?? null;
@@ -576,19 +578,19 @@ function createFeature(options: FeatureOptions = {}) {
 			const pending = commandTokens.get(ref);
 			if (!pending || pending.userId !== userId) return { error: 'expired' };
 			const context = getStore().findRecentContext({ userId, urlKey: normalizeUrlKey(pending.url), withinMs: config.recentParseMs });
-			return { url: pending.url, site: pending.siteName, context, matched: Boolean(context), pending: ref };
+			return { url: pending.url, site: pending.siteName, context };
 		}
 		// The record of exactly this message, never one of another message with the same link.
 		const context = getStore().findContextByMessage(ref);
-		if (context) return { url: context.url ?? null, site: context.site ?? null, context, matched: true, targetMessageId: ref };
+		if (context) return { url: context.url ?? null, site: context.site ?? null, context, targetMessageId: ref };
 		pruneTokens();
 		const fromMessage = messageLinks.get(`${userId}:${ref}`);
 		if (fromMessage?.url) {
-			return { url: fromMessage.url, site: fromMessage.site, context: null, matched: true, contextMissing: true, messageCreatedAt: fromMessage.createdAt, targetMessageId: ref };
+			return { url: fromMessage.url, site: fromMessage.site, context: null, contextMissing: true, messageCreatedAt: fromMessage.createdAt, targetMessageId: ref };
 		}
 		// Not kept any more: the bot restarted, the form stayed open past the time limit, or many forms were opened
 		// since. Which one is not known, so the reason says so.
-		return { url: null, site: null, context: null, matched: false, noLink: fromMessage?.reason ?? 'the link read when the form was opened is no longer kept (bot restarted, form open too long, or too many forms since)', targetMessageId: ref };
+		return { url: null, site: null, context: null, noLink: fromMessage?.reason ?? 'the link read when the form was opened is no longer kept (bot restarted, form open too long, or too many forms since)', targetMessageId: ref };
 	}
 
 	async function handleModalSubmit(interaction: import('discord.js').ModalSubmitInteraction) {
@@ -631,7 +633,7 @@ function createFeature(options: FeatureOptions = {}) {
 
 			// A new ticket is sent at once; a merge only re-sends when the first delivery never arrived.
 			const report = outcome.report;
-			if (report.eligible && ['pending', 'failed'].includes(report.delivery.status)) await deliver(report);
+			if (report.eligible) await deliver(report);
 			return undefined;
 		}
 		finally {

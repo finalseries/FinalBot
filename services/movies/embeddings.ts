@@ -25,7 +25,6 @@ async function loadCache(keys: string[]) {
 	const missing = keys.filter((key: string) => !cache.items[key]);
 	const saved = await readCache('embeddings', missing.map(cacheKey));
 	for (const key of missing) if (saved[cacheKey(key)]) cache.items[key] = saved[cacheKey(key)];
-	return cache;
 }
 
 // The text a vector is made from, from English TMDB details (the most complete language, and the
@@ -86,10 +85,9 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 	}
 }
 
-// items: [{ key, text }]. Resolves to Map(key -> vector). Only new or changed texts are sent.
+// Only new or changed texts are sent.
 async function embed(items: EmbeddingItem[]) {
-	const store = await loadCache(items.map((item) => item.key));
-	const pending = items.filter((item) => store.items[item.key]?.hash !== hashText(item.text));
+	const pending = items.filter((item) => cache.items[item.key]?.hash !== hashText(item.text));
 	let batch: EmbeddingItem[] = [];
 	let batchTokens = 0;
 	const flush = async () => {
@@ -97,9 +95,9 @@ async function embed(items: EmbeddingItem[]) {
 		const vectors = await requestEmbeddings(batch.map((item) => item.text));
 		batch.forEach((item, index) => {
 			// 4 decimals keep the file small without changing similarities in any meaningful way.
-			store.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
+			cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
 		});
-		await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), store.items[item.key]])));
+		await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
 		batch = [];
 		batchTokens = 0;
 	};
@@ -111,7 +109,6 @@ async function embed(items: EmbeddingItem[]) {
 	}
 	await flush();
 	if (pending.length) console.log(`[movie] Embedded ${pending.length} title(s) with ${MODEL}`);
-	return new Map(items.map((item): [string, number[]] => [item.key, store.items[item.key]?.vector]).filter(([, vector]) => vector));
 }
 
 // Vectors already in the cache, without fetching anything (keys like 'movie:603').
@@ -133,6 +130,7 @@ function cosine(a: Json, b: Json) {
 
 const api = {
 	embeddingsEnabled: aiEnabled,
+	loadCache,
 	embeddingText,
 	embed,
 	cachedVector,

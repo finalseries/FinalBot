@@ -103,9 +103,10 @@ async function main() {
 		if (!seen?.text.includes(text)) problems.push(`"${text}" never appeared`);
 		return seen;
 	};
-	const report = (name: string) => {
-		if (problems.length) failed++;
-		console.log(problems.length ? `✗ ${name}\n   ${problems.join('\n   ')}` : `✓ ${name}`);
+	const report = (name: string, expected?: RegExp) => {
+		const issues = problems.filter((problem) => !expected?.test(problem));
+		if (issues.length) failed++;
+		console.log(issues.length ? `✗ ${name}\n   ${issues.join('\n   ')}` : `✓ ${name}`);
 		problems.length = 0;
 	};
 	const picture = async (name: string) => {
@@ -148,6 +149,9 @@ async function main() {
 		await run('document.querySelector("#key-name").form.requestSubmit()');
 		await until('只显示这一次');
 		await picture('key-made');
+		await run('Object.defineProperty(navigator, "clipboard", { value: undefined })');
+		await run('document.querySelector("[aria-label=\'复制密钥\']").click()');
+		await until('请手动选取');
 		await until('My site');
 		await run('document.querySelector("[aria-label=\'移除 My site\']").click()');
 		await until('用它的程式会马上读不到资料');
@@ -161,15 +165,18 @@ async function main() {
 		await send('Network.setBlockedURLs', { urls: ['*/assets/overview-*'] });
 		await send('Page.navigate', { url: base });
 		await until('选择服务器');
-		await run('window.sameDocument = true');
+		await run(`window.sameDocument = true;
+			window.addEventListener('vite:preloadError', (event) => {
+				sessionStorage.setItem('smoke:preloadPrevented', String(event.defaultPrevented));
+			}, { once: true })`);
 		await run(`document.querySelector('a[href="${BUSY}"]').click()`);
 		await until('这个画面出错了');
-		problems.length = 0;
 		if (await run('window.sameDocument')) problems.push('it did not load again');
+		if (await run('sessionStorage.getItem("smoke:preloadPrevented")') !== 'false') problems.push('the failed import did not propagate to React');
 		await picture('error');
 		await run('document.querySelector("header a").click()');
 		await until('选择服务器');
-		report('a file that is gone');
+		report('a file that is gone', /overview-[\w-]+\.js|ERR_BLOCKED_BY_CLIENT/);
 	}
 	finally {
 		await close();

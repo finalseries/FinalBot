@@ -62,7 +62,7 @@ test('parseArgs: the accepted forms', () => {
 	const b = parseArgs(['--ref=current', URL_A, '--max-bytes=5000000', '--timeout=30', '--min-free-mb', '0', '--source=github', '--keep']);
 	assert.deepEqual([b.ref, b.maxBytes, b.timeoutSeconds, b.minFreeMb, b.source, b.keep], ['current', 5_000_000, 30, 0, 'github', true]);
 	assert.equal(parseArgs(['--help']).help, true);
-	assert.equal(parseArgs([URL_A, '--ref', FULL_SHA.toUpperCase()]).ref, FULL_SHA.toUpperCase());
+	assert.equal(parseArgs([URL_A, '--ref', FULL_SHA.toUpperCase()]).ref, FULL_SHA);
 });
 
 test('parseArgs: refuses anything that is not exactly one link, a SHA or "current", and sane numbers', () => {
@@ -91,6 +91,7 @@ test('validateUrl: one plain http(s) link only', () => {
 test('extractContentId: the id that is in the link, nothing for share links', () => {
 	const cases = [
 		['https://www.youtube.com/shorts/HPawwstzIU0', 'HPawwstzIU0'],
+		['https://www.youtube.com/watch?v=HPawwstzIU0#one', 'HPawwstzIU0'],
 		['https://youtu.be/jNQXAC9IVRw', 'jNQXAC9IVRw'],
 		['https://www.bilibili.com/video/BV17YdXY4Ewj?p=2', 'BV17YdXY4Ewj'],
 		['https://www.tiktok.com/@scout2015/video/6718335390845095173', '6718335390845095173'],
@@ -381,7 +382,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 module.exports = {
-	findSupportedSite: (url) => (/youtube\\.com/.test(url) ? { name: 'YouTube' } : null),
+	findSupportedSite: (url) => {
+		if (url.includes('facebook.com/')) return { name: 'Facebook' };
+		return url.includes('youtube.com/') ? { name: 'YouTube' } : null;
+	},
 	async downloadMedia(url, maxBytes, onStage) {
 		console.log('[YouTube#abcd +0.1s] LinkHub: youtube via cobalt, 1 item(s)');
 		console.log('[YouTube#abcd +0.2s] downloaded 0 KB via LinkHub (HTTP 200, content-length 0, 0 bytes)');
@@ -396,7 +400,7 @@ module.exports = {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-'));
 		const file = path.join(dir, 'video.mp4');
 		fs.writeFileSync(file, Buffer.alloc(12345, 1));
-		return { files: [{ path: file, name: 'video.mp4' }], compressed: false, layer: 'local', site: 'YouTube', info: { id: 'HPawwstzIU0' }, cleanup: async () => fs.rmSync(dir, { recursive: true, force: true }) };
+		return { files: [{ path: file, name: 'video.mp4' }], compressed: false, layer: 'local', site: module.exports.findSupportedSite(url).name, info: { id: url.includes('facebook.com/share/') ? '858979257261500' : 'HPawwstzIU0' }, cleanup: async () => fs.rmSync(dir, { recursive: true, force: true }) };
 	},
 };
 `;
@@ -408,11 +412,11 @@ function makeTree(dir, { media = FAKE_MEDIA, dependencies = {} } = {}) {
 }
 
 // The "repo" the script belongs to: a tree with a node_modules whose content must survive every run.
-function makeRepo({ git = false } = {}) {
+function makeRepo({ git = false, dependencies = {}, trackedModules = true } = {}) {
 	const repo = path.join(root, 'repo');
-	makeTree(repo);
+	makeTree(repo, { dependencies });
 	fs.mkdirSync(path.join(repo, 'node_modules'));
-	fs.writeFileSync(path.join(repo, 'node_modules', '.package-lock.json'), '{}');
+	if (trackedModules) fs.writeFileSync(path.join(repo, 'node_modules', '.package-lock.json'), '{}');
 	let sha = null;
 	if (git) {
 		const run = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -530,18 +534,12 @@ test('a Facebook share link: the reel id comes from the redirects and the run is
 		loadMedia: () => ({ findSupportedSite: () => ({ name: 'Facebook' }) }),
 	});
 	assert.deepEqual(asked, [share]);
+	assert.equal(json.ok, true);
+	assert.equal(json.result.media_id, '858979257261500');
+	assert.equal(json.judge_view.id_match, true);
 	assert.deepEqual([json.url, json.content_id, json.content_id_source], [share, '858979257261500', 'redirect']);
 	assert.deepEqual([json.judge_view.content_id, json.judge_view.content_id_source], ['858979257261500', 'redirect']);
 	assert.ok(json.notes.some((note) => /read the reel id from 1 redirect/.test(note)));
-});
-
-test('a run that fails before measuring still prints a judge view with a fixed code', async () => {
-	const { repo } = makeRepo();
-	const { code, json } = await runMain([URL_A, '--ref', 'current', '--min-free-mb', '500'], { repo, stagingRoot: newStagingRoot(), statfs: () => ({ bavail: 1, bsize: 1 }) });
-	assert.equal(code, EXIT.SETUP);
-	assert.deepEqual([json.judge_view.measured, json.judge_view.error_code, json.judge_view.log_lines], [false, 'LOW_DISK', []]);
-	assert.equal(json.judge_view.requested_ref, 'current', 'the ref it was asked for, so the checker can match the run to its slot');
-	assert.deepEqual(require('../scripts/repro-view.ts').validateJudgeView(json.judge_view), []);
 });
 
 test('without the LinkHub settings the run still happens and says so', async () => {
@@ -555,10 +553,12 @@ test('a version taken from git: full SHA from a short one, the tracked node_modu
 	const { repo, sha } = makeRepo({ git: true });
 	assert.equal(fs.readdirSync(path.join(repo, 'node_modules')).includes('.package-lock.json'), true);
 	const stagingRoot = newStagingRoot();
-	const { code, json } = await runMain([URL_A, '--ref', sha.slice(0, 9), '--min-free-mb', '0'], { repo, stagingRoot });
+	const { code, json } = await runMain([URL_A, '--ref', sha.slice(0, 9).toUpperCase(), '--min-free-mb', '0'], { repo, stagingRoot });
 	assert.equal(code, EXIT.OK);
 	assert.equal(json.ok, true);
 	assert.deepEqual([json.version_sha, json.version_source, json.ref], [sha, 'git', sha.slice(0, 9)]);
+	assert.equal(json.judge_view.requested_ref, sha.slice(0, 9));
+	assert.deepEqual(require('../scripts/repro-view.ts').validateJudgeView(json.judge_view), []);
 	assert.match(json.log_tail.join('\n'), /dependencies visible=true/, 'the version ran on the real node_modules');
 	assert.deepEqual(fs.readdirSync(stagingRoot), []);
 	assert.deepEqual(fs.readdirSync(path.join(repo, 'node_modules')).sort(), ['.package-lock.json', 'marker.txt']);
@@ -566,16 +566,7 @@ test('a version taken from git: full SHA from a short one, the tracked node_modu
 });
 
 test('a version that asks for other dependencies is run on this copy\'s node_modules and the report says so', { skip: !haveGit || !haveTar }, async () => {
-	const repo = path.join(root, 'repo');
-	makeTree(repo, { dependencies: { discord: '1' } });
-	fs.mkdirSync(path.join(repo, 'node_modules'));
-	const run = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
-	run('init', '-q');
-	run('config', 'user.email', 'test@example.com');
-	run('config', 'user.name', 'test');
-	run('add', '-A');
-	run('commit', '-q', '-m', 'old version');
-	const sha = run('rev-parse', 'HEAD');
+	const { repo, sha } = makeRepo({ git: true, dependencies: { discord: '1' }, trackedModules: false });
 	fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ name: 'fake', dependencies: { discord: '2' } }));
 	const { json } = await runMain([URL_A, '--ref', sha, '--min-free-mb', '0'], { repo, stagingRoot: newStagingRoot() });
 	assert.equal(json.ok, true);
@@ -676,6 +667,9 @@ test('too little free disk: not run, no staging directory created, exit 3', asyn
 	assert.equal(code, EXIT.SETUP);
 	assert.equal(json.script_error.code, 'LOW_DISK');
 	assert.match(json.script_error.message, /need 500 MB/);
+	assert.deepEqual([json.judge_view.measured, json.judge_view.error_code, json.judge_view.log_lines], [false, 'LOW_DISK', []]);
+	assert.equal(json.judge_view.requested_ref, 'current', 'the ref it was asked for, so the checker can match the run to its slot');
+	assert.deepEqual(require('../scripts/repro-view.ts').validateJudgeView(json.judge_view), []);
 	assert.deepEqual(fs.readdirSync(stagingRoot), []);
 });
 

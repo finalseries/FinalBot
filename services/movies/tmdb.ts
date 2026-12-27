@@ -2,7 +2,7 @@ import type { Json } from '../types.ts';
 // TMDB (themoviedb.org): what's showing / coming in a region, and movie details.
 // Requests go through admin (POST /sources/tmdb), which holds the key and counts usage in
 // 接口管理 → 第三方接口; the bot no longer needs TMDB_API_TOKEN.
-const { movieRequest, adminApiEnabled }: import('../adminApi.ts').Api = require('../adminApi.ts');
+const { movieRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 
 const LANGUAGE = process.env.MOVIE_LANGUAGE || 'zh-TW';
 // now_playing / upcoming are short lists per region; a few pages cover them.
@@ -115,7 +115,6 @@ function posterUrl(details: Json) {
 }
 
 const api = {
-	tmdbEnabled: adminApiEnabled,
 	fetchRegionMovies,
 	fetchMovieDetails,
 	fetchEnglishDetails,

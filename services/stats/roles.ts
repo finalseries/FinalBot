@@ -21,7 +21,6 @@ const RUN_LIMIT = 200;
 const SKIP_MS = 6 * 60 * 60 * 1000;
 const skipUntil = new Map<string, number>();
 
-// Why the bot shouldn't hand out this role, or null.
 function roleProblem(role: Role): string | null {
 	if (role.id === role.guild.id) return '不能用 @everyone';
 	if (role.managed) return '这是由 Discord 或其他 bot 管理的身分组';

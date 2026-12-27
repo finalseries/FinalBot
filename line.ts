@@ -7,8 +7,10 @@ const express: Json = require('express');
 const { middleware, messagingApi, HTTPFetchError }: typeof import('@line/bot-sdk') = require('@line/bot-sdk');
 const { extractMediaUrls, downloadMedia, findSupportedSite }: import('./services/media.ts').Api = require('./services/media.ts');
 const { setBusyProbe }: import('./services/sites/chain.ts').Api = require('./services/sites/chain.ts');
+const { attachmentNote }: import('./services/sites/download.ts').Api = require('./services/sites/download.ts');
 const { PUBLIC_MEDIA_DIR, publishFiles, startMediaCleanup }: import('./services/publicMedia.ts').Api = require('./services/publicMedia.ts');
 const {
+	adminApiEnabled,
 	reportJoin,
 	reportLeave,
 	reportActivity,
@@ -38,6 +40,7 @@ if (!channelSecret || !channelAccessToken || !publicUrl) {
 // LINE limits: videos are mp4 up to 200 MB, images JPEG/PNG up to 10 MB. 50 MB keeps NAS uploads sane.
 const MAX_MEDIA_BYTES = 50 * 1000 * 1000;
 const MAX_URLS_PER_MESSAGE = 2;
+const MAX_REPLY_MESSAGES = 5;
 const MAX_CONCURRENT_JOBS = 2;
 const MAX_TEXT_LENGTH = 1500;
 
@@ -58,35 +61,29 @@ function mediaUrl(urlPath: string) {
 
 // No link in the reply: the original message stays in the chat (LINE bots can't delete it),
 // and a link here would only add another preview.
-function formatText(media: DownloadedMedia) {
+function formatText(media: DownloadedMedia, attached: number) {
 	const text = media.text.length > MAX_TEXT_LENGTH ? `${media.text.slice(0, MAX_TEXT_LENGTH)}…` : media.text;
 	const body = [media.author, text].filter(Boolean).join('\n') || media.site;
-	return media.note ? `${body}\n（${media.note}）` : body;
+	const note = attachmentNote(media, attached);
+	return note ? `${body}\n（${note}）` : body;
 }
 
 // Downloads one link and turns it into LINE messages (author/text plus video/image).
-// Resolves to { messages, fileCount, compressed }.
-async function buildMessagesForUrl(url: string) {
+async function buildMessagesForUrl(url: string, limit: number) {
 	const media = await downloadMedia(url, MAX_MEDIA_BYTES, undefined, { allowLowQualityYouTube: true });
 	try {
-		const messages: LineMessage[] = [{ type: 'text', text: formatText(media) }];
-		const published = await publishFiles(media.files);
+		const published = await publishFiles(media.files, limit - 1);
+		if (media.files.length && !published.length) {
+			throw Object.assign(new Error('No supported LINE attachment'), { userMessage: '档案格式或大小不符合 LINE 限制，请查看原链接' });
+		}
 		media.log.info(`published ${published.length} file(s) for LINE`);
+		const messages: LineMessage[] = [{ type: 'text', text: formatText(media, published.length) }];
 		for (const file of published) {
-			if (file.previewUrlPath) {
-				messages.push({
-					type: 'video',
-					originalContentUrl: mediaUrl(file.urlPath),
-					previewImageUrl: mediaUrl(file.previewUrlPath),
-				});
-			}
-			else if (/\.(?:jpe?g|png)$/i.test(file.name)) {
-				messages.push({
-					type: 'image',
-					originalContentUrl: mediaUrl(file.urlPath),
-					previewImageUrl: mediaUrl(file.urlPath),
-				});
-			}
+			messages.push({
+				type: file.type,
+				originalContentUrl: mediaUrl(file.urlPath),
+				previewImageUrl: mediaUrl(file.previewUrlPath),
+			});
 		}
 		return { messages, fileCount: published.length, compressed: Boolean(media.compressed) };
 	}
@@ -99,14 +96,23 @@ function getChatId(source: Json) {
 	return source.groupId ?? source.roomId ?? source.userId;
 }
 
+function invalidReplyToken(error: unknown) {
+	if (!(error instanceof HTTPFetchError) || error.status !== 400) return false;
+	try {
+		return JSON.parse(error.body)?.message === 'Invalid reply token';
+	}
+	catch {
+		return false;
+	}
+}
+
 async function sendMessages(event: Json, messages: LineMessage[]) {
 	try {
 		await client.replyMessage({ replyToken: event.replyToken, messages });
 	}
 	catch (error) {
-		const expired = error instanceof HTTPFetchError && error.status === 400;
-		if (!expired || !pushFallbackEnabled) throw error;
-		console.warn('LINE reply token expired, falling back to push.');
+		if (!pushFallbackEnabled || !invalidReplyToken(error)) throw error;
+		console.warn('LINE reply token invalid, falling back to push.');
 		await client.pushMessage({ to: getChatId(event.source), messages });
 	}
 }
@@ -126,6 +132,7 @@ async function loadAdminGroup(groupId: string) {
 }
 
 async function reportGroupEvent(event: Json) {
+	if (!adminApiEnabled) return;
 	const groupId = event.source.type === 'group' ? event.source.groupId : null;
 	if (!groupId) return;
 	if (event.type === 'join') {
@@ -154,8 +161,8 @@ async function loadUserName(source: Json) {
 	return userNames.get(userId);
 }
 
-// results: [{ url, result, error_message?, duration_ms?, file_count?, compressed? }]
 async function reportParses(source: Json, results: ParseResult[]) {
+	if (!adminApiEnabled) return;
 	const userName = await loadUserName(source);
 	for (const entry of results) {
 		reportParse({
@@ -189,22 +196,25 @@ async function handleEvent(event: Json) {
 		return;
 	}
 
-	// LINE can't edit messages, so the only progress hint is the loading animation (1:1 chats only).
-	if (event.source.type === 'user') {
-		await client
-			.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 })
-			.catch((error) => console.warn('LINE loading animation failed:', error.message));
-	}
-
 	activeJobs += 1;
 	const results: ParseResult[] = [];
 	try {
+		// LINE can't edit messages, so the only progress hint is the loading animation (1:1 chats only).
+		if (event.source.type === 'user') {
+			await client
+				.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 })
+				.catch((error) => console.warn('LINE loading animation failed:', error.message));
+		}
+
 		const messages: LineMessage[] = [];
 		for (const url of urls) {
 			const startedAt = Date.now();
 			const site = findSupportedSite(url)?.name;
 			try {
-				const built = await withLogSite(site, () => buildMessagesForUrl(url));
+				// Leave room for a caption and a file for each remaining link.
+				const remaining = urls.length - results.length - 1;
+				const limit = MAX_REPLY_MESSAGES - messages.length - 2 * remaining;
+				const built = await withLogSite(site, () => buildMessagesForUrl(url, limit));
 				messages.push(...built.messages);
 				results.push({
 					url,
@@ -222,8 +232,8 @@ async function handleEvent(event: Json) {
 		}
 		// A single reply carries at most 5 messages.
 		try {
-			await sendMessages(event, messages.slice(0, 5));
-			console.log(`LINE replied to ${event.source.type} with ${Math.min(messages.length, 5)} message(s)`);
+			await sendMessages(event, messages);
+			console.log(`LINE replied to ${event.source.type} with ${messages.length} message(s)`);
 		}
 		catch (error) {
 			// Nothing reached the chat, so even the links that downloaded count as failed.
