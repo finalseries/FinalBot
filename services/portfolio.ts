@@ -13,8 +13,12 @@ const EXCHANGE_MAP: Record<string, { envPrefix: string; inverseBalanceParams?: {
 type Exchange = import('ccxt').Exchange;
 type PortfolioClient = { exchange: Exchange; prices: Map<string, number> };
 
-// At least one exchange has its key.
-const portfolioEnabled = () => Object.values(EXCHANGE_MAP).some(({ envPrefix }) => process.env[`${envPrefix}_API_KEY`] && process.env[`${envPrefix}_SECRET`]);
+function configured(name: string) {
+	const { envPrefix } = EXCHANGE_MAP[name];
+	return Boolean(process.env[`${envPrefix}_API_KEY`] && process.env[`${envPrefix}_SECRET`]);
+}
+
+const portfolioEnabled = () => Object.keys(EXCHANGE_MAP).some(configured);
 
 function safeNumber(value: unknown) {
 	const num = Number(value);
@@ -100,39 +104,33 @@ async function fetchUsdtToTwdRate() {
 	return fallbackRate;
 }
 
-async function estimateAssetValue({ exchange, prices }: PortfolioClient, asset: string, amount: unknown) {
-	const normalizedAsset = String(asset).toUpperCase();
-	const numericAmount = safeNumber(amount);
+const STABLE_COINS = new Set(['USDT', 'USDC', 'BUSD', 'TUSD', 'FDUSD', 'DAI']);
 
-	if (numericAmount <= 0) {
-		return 0;
-	}
-
-	const stableCoins = new Set(['USDT', 'USDC', 'BUSD', 'TUSD', 'FDUSD', 'DAI']);
-	if (stableCoins.has(normalizedAsset)) {
-		return numericAmount;
+async function estimateAssetValue({ exchange, prices }: PortfolioClient, asset: string, amount: number) {
+	if (STABLE_COINS.has(asset)) {
+		return amount;
 	}
 
 	const exchangeSpecificCandidates =
-		exchange.id === 'binance' && normalizedAsset === 'EQ_MSTR' ? ['MSTRB/USDT'] : [];
+		exchange.id === 'binance' && asset === 'EQ_MSTR' ? ['MSTRB/USDT'] : [];
 	const candidates = [
 		...exchangeSpecificCandidates,
-		`${normalizedAsset}/USDT`,
-		`${normalizedAsset}/USD`,
-		`${normalizedAsset}/USDC`,
+		`${asset}/USDT`,
+		`${asset}/USD`,
+		`${asset}/USDC`,
 	];
 
 	for (const symbol of candidates) {
 		// Retry earlier candidates even when a fallback symbol already has a quote.
 		const cached = prices.get(symbol);
-		if (cached !== undefined) return numericAmount * cached;
+		if (cached !== undefined) return amount * cached;
 
 		try {
 			const ticker = await exchange.fetchTicker(symbol);
 			const price = safeNumber(ticker?.last ?? ticker?.close ?? ticker?.bid ?? ticker?.ask);
 			if (price > 0) {
 				prices.set(symbol, price);
-				return numericAmount * price;
+				return amount * price;
 			}
 		}
 		catch {
@@ -315,10 +313,12 @@ async function fetchInverseContractWalletEquity(exchangeName: string, client: Po
 	};
 }
 
-async function fetchBybitEarnPortfolio(client: PortfolioClient) {
+async function fetchBybitEarnPortfolio(client: PortfolioClient, failures: string[]) {
+	const categories = ['FlexibleSaving', 'OnChain'];
+	const unavailable: string[] = [];
 	const holdings = [];
 	let totalValue = 0;
-	for (const category of ['FlexibleSaving', 'OnChain']) {
+	for (const category of categories) {
 		try {
 			const response = await client.exchange.privateGetV5EarnPosition({ category });
 			for (const position of response?.result?.list ?? []) {
@@ -341,9 +341,13 @@ async function fetchBybitEarnPortfolio(client: PortfolioClient) {
 			}
 		}
 		catch (error) {
+			unavailable.push(category);
 			console.warn(`Bybit Earn ${category} positions unavailable:`, error.message);
 		}
 	}
+
+	if (unavailable.length === categories.length) throw new Error('All Bybit Earn categories failed');
+	for (const category of unavailable) failures.push('bybit earn (' + category + ')');
 
 	return {
 		exchange: 'bybit',
@@ -414,7 +418,7 @@ function getFuturesPositionQueries(exchangeName: string) {
 	return [{ type: 'unknown', params: {} }];
 }
 
-function getPositionNotional(position: Json) {
+function getPositionNotional(position: Json, size: number, markPrice: number) {
 	const directNotional = safeNumber(
 		position?.notional ??
 		position?.info?.notionalValue ??
@@ -426,16 +430,10 @@ function getPositionNotional(position: Json) {
 		return directNotional;
 	}
 
-	const size = safeNumber(position?.contracts ?? position?.info?.positionAmt ?? (position as Json)?.size ?? 0);
-	const markPrice = safeNumber(position?.markPrice ?? position?.info?.markPrice ?? position?.lastPrice ?? 0);
 	const contractSize = safeNumber(position?.contractSize ?? position?.info?.contractSize ?? 1);
 	const symbolText = String(position?.symbol ?? position?.info?.symbol ?? '').toUpperCase();
 
-	if (size === 0 || markPrice <= 0) {
-		return 0;
-	}
-
-	if (/USD|USDT|PERP/i.test(symbolText) && /USD|PERP/i.test(symbolText) && !/USDT/i.test(symbolText)) {
+	if (/USD|PERP/i.test(symbolText) && !/USDT/i.test(symbolText)) {
 		return Math.abs(size) * contractSize / markPrice;
 	}
 
@@ -450,29 +448,24 @@ async function fetchFuturesPortfolio(exchangeName: string, client: Exchange) {
 	const queries = getFuturesPositionQueries(exchangeName);
 
 	for (const query of queries) {
-		try {
-			const positions = await client.fetchPositions(undefined, query.params);
-			for (const position of positions ?? []) {
-				const size = safeNumber(position?.contracts ?? position?.info?.positionAmt ?? (position as Json)?.size ?? 0);
-				const markPrice = safeNumber(position?.markPrice ?? position?.info?.markPrice ?? position?.lastPrice ?? 0);
-				if (size === 0 || markPrice <= 0) continue;
+		const positions = await client.fetchPositions(undefined, query.params);
+		for (const position of positions ?? []) {
+			const size = safeNumber(position?.contracts ?? position?.info?.positionAmt ?? (position as Json)?.size ?? 0);
+			const markPrice = safeNumber(position?.markPrice ?? position?.info?.markPrice ?? position?.lastPrice ?? 0);
+			if (size === 0 || markPrice <= 0) continue;
 
-				const notional = getPositionNotional(position);
-				if (notional <= 0) continue;
+			const notional = getPositionNotional(position, size, markPrice);
+			if (notional <= 0) continue;
 
-				totalValue += notional;
-				usdtMaturedValue += notional;
+			totalValue += notional;
+			usdtMaturedValue += notional;
 
-				holdings.push({
-					asset: String(position?.symbol ?? 'UNKNOWN').toUpperCase(),
-					amount: size,
-					value: Number(notional.toFixed(2)),
-					marginType: query.type,
-				});
-			}
-		}
-		catch (error) {
-			console.warn(`Futures position query failed for ${exchangeName} (${query.type}):`, error.message);
+			holdings.push({
+				asset: String(position?.symbol ?? 'UNKNOWN').toUpperCase(),
+				amount: size,
+				value: Number(notional.toFixed(2)),
+				marginType: query.type,
+			});
 		}
 	}
 
@@ -488,11 +481,11 @@ async function fetchFuturesPortfolio(exchangeName: string, client: Exchange) {
 
 async function getPortfolioSnapshot(exchangeName = 'all') {
 	const targets =
-		exchangeName === 'all' ? Object.keys(EXCHANGE_MAP) : [String(exchangeName).toLowerCase()];
+		exchangeName === 'all' ? Object.keys(EXCHANGE_MAP).filter(configured) : [String(exchangeName).toLowerCase()];
 
 	const results = [];
 	// Accounts that could not be read; the totals then leave them out.
-	const failures = [];
+	const failures: string[] = [];
 	let spotTotal = 0;
 	let futuresTotal = 0;
 	let futuresUsdtTotal = 0;
@@ -564,7 +557,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 			}
 
 			try {
-				const earnPortfolio = await fetchBybitEarnPortfolio(await getClient());
+				const earnPortfolio = await fetchBybitEarnPortfolio(await getClient(), failures);
 				results.push(earnPortfolio);
 				earnTotal += earnPortfolio.total;
 			}
@@ -657,6 +650,9 @@ function createPortfolioEmbed(snapshot: Json, title = '资产快照', avatarUrl?
 		});
 	}
 
+	if (snapshot.failures?.length) {
+		embed.addFields({ name: '⚠️ 以下账户读取失败，未计入合计', value: snapshot.failures.join('、') });
+	}
 	const twdRate = snapshot.twdRate ?? 32.7;
 	if (snapshot.fearGreed) {
 		embed.addFields({
@@ -683,7 +679,7 @@ function createPortfolioEmbed(snapshot: Json, title = '资产快照', avatarUrl?
 	addAssetField(embed, '币本位合约资产', snapshot.inverseContractWalletTotal, twdRate);
 
 	embed.addFields({
-		name: 'TOTAL',
+		name: snapshot.failures?.length ? '已读取账户小计' : 'TOTAL',
 		value: formatUsdtAndTwd(snapshot.total ?? 0, twdRate, true),
 		inline: false,
 	});

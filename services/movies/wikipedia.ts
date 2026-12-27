@@ -21,10 +21,6 @@ async function loadCache(id: number) {
 	if (!cache[id]) Object.assign(cache, await readCache('wikipedia', [String(id)]));
 	return cache;
 }
-async function saveCache(id: number) {
-	await writeCache('wikipedia', { [id]: cache[id] });
-}
-
 // Admin makes the request (POST /sources/wikipedia): it serializes Wikimedia calls, spaces them out
 // and retries once when rate-limited, for every caller at once.
 async function wikimedia(url: string) {
@@ -76,7 +72,7 @@ async function fetchFormatSentences(details: Json) {
 		fetchedAt: Date.now(),
 	};
 	store[details.id] = entry;
-	await saveCache(details.id);
+	await writeCache('wikipedia', { [details.id]: entry });
 	return entry;
 }
 

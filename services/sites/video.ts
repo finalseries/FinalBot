@@ -351,7 +351,6 @@ const api = {
 	probeVideo,
 	assertUsableVideo,
 	buildYtDlpArgs,
-	buildAltFormatSelector,
 	youtubeVideoId,
 };
 module.exports = api;

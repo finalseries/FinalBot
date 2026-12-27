@@ -21,8 +21,13 @@ const problemOf = (error: unknown) => (error instanceof ApiError && PROBLEMS[err
 function CopyButton({ text, label }: { text: string; label: string }) {
 	const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
 	const copy = async () => {
-		const copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
-		setState(copied ? 'copied' : 'failed');
+		try {
+			await navigator.clipboard.writeText(text);
+			setState('copied');
+		}
+		catch {
+			setState('failed');
+		}
 		setTimeout(() => setState('idle'), 2000);
 	};
 	return (

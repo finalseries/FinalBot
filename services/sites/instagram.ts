@@ -1,6 +1,6 @@
 import type { OnStage } from '../types.ts';
 const { fetchVideo }: import('./video.ts').Api = require('./video.ts');
-const { fetchOpenGraph, downloadImage, PREVIEW_NOTE }: import('./openGraph.ts').Api = require('./openGraph.ts');
+const { fetchOpenGraph, previewResult }: import('./openGraph.ts').Api = require('./openGraph.ts');
 const { mediaLog }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
 
 const IMAGE_URL_PATTERN = /^https:\/\/[\w.-]+\.(?:cdninstagram\.com|fbcdn\.net)\//i;
@@ -41,24 +41,13 @@ async function fetchInstagramPost(url: string, dir: string, maxBytes: number, on
 	}
 
 	const meta = await fetchOpenGraph(url);
-	// Only the length of the page title: the log is read by the reproduction tooling, and page text stays out of it.
-	mediaLog.info(`link preview: title ${(meta['og:title'] ?? '').length} chars, image ${meta['og:image'] ? 'yes' : 'no'}`);
 	const { author, text } = parseInstagramMeta(meta);
 	const imageUrl = meta['og:image'] ?? '';
 	if (!author && !imageUrl) {
 		throw new Error('Instagram post is private or unavailable without login');
 	}
 
-	onStage?.('downloading');
-	const image = await downloadImage(imageUrl, IMAGE_URL_PATTERN, dir, maxBytes);
-
-	return {
-		files: image ? [image] : [],
-		author,
-		text,
-		note: PREVIEW_NOTE,
-		compressed: false,
-	};
+	return previewResult(author, text, imageUrl, IMAGE_URL_PATTERN, dir, maxBytes, onStage);
 }
 
 const api = {

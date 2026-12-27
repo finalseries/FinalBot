@@ -1,3 +1,6 @@
+import type { OnStage } from '../types.ts';
+const { imageExtension }: import('./download.ts').Api = require('./download.ts');
+const { mediaLog }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
 const fs: typeof import('node:fs/promises') = require('node:fs/promises');
 const path: typeof import('node:path') = require('node:path');
 
@@ -5,7 +8,6 @@ const path: typeof import('node:path') = require('node:path');
 // That gives the author, post text and cover image, but never the video file itself.
 const CRAWLER_USER_AGENT = 'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)';
 const REQUEST_TIMEOUT_MS = 15 * 1000;
-const IMAGE_EXTENSIONS: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 
 // Shown under posts built from link-preview data, so readers know it is not the full post.
 const PREVIEW_NOTE = '无法取得完整内容，只显示预览';
@@ -41,7 +43,10 @@ async function fetchOpenGraph(url: string) {
 	if (!response.ok) {
 		throw new Error(`${new URL(url).hostname} returned HTTP ${response.status}`);
 	}
-	return parseOpenGraph(await response.text());
+	const meta = parseOpenGraph(await response.text());
+	// Reproduction logs must not carry the page title itself.
+	mediaLog.info(`link preview: title ${(meta['og:title'] ?? '').length} chars, image ${meta['og:image'] ? 'yes' : 'no'}`);
+	return meta;
 }
 
 // Downloads og:image into dir, but only from hosts matching allowedUrlPattern (the site's own CDN),
@@ -53,7 +58,8 @@ async function downloadImage(imageUrl: string, allowedUrlPattern: RegExp, dir: s
 
 	const response = await fetch(imageUrl, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
 	const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim();
-	if (!response.ok || !IMAGE_EXTENSIONS[contentType]) {
+	const extension = imageExtension(contentType);
+	if (!response.ok || !extension) {
 		throw new Error(`Image request returned HTTP ${response.status} (${contentType || 'no type'})`);
 	}
 
@@ -62,16 +68,18 @@ async function downloadImage(imageUrl: string, allowedUrlPattern: RegExp, dir: s
 		throw new Error('Image exceeds the upload limit');
 	}
 
-	const name = `image.${IMAGE_EXTENSIONS[contentType]}`;
+	const name = `image.${extension}`;
 	const filePath = path.join(dir, name);
 	await fs.writeFile(filePath, buffer);
 	return { path: filePath, name };
 }
 
-const api = {
-	PREVIEW_NOTE,
-	fetchOpenGraph,
-	downloadImage,
-};
+async function previewResult(author: string, text: string, imageUrl: string, allowed: RegExp, dir: string, maxBytes: number, onStage?: OnStage) {
+	onStage?.('downloading');
+	const image = await downloadImage(imageUrl, allowed, dir, maxBytes);
+	return { files: image ? [image] : [], author, text, note: PREVIEW_NOTE, compressed: false };
+}
+
+const api = { fetchOpenGraph, previewResult };
 module.exports = api;
 export type Api = typeof api;
