@@ -36,6 +36,9 @@ const MAX_REWATCHES_PER_RUN = 5;
 // Without the AI, rule scores decide alone.
 const RULE_RECOMMEND_SCORE = 1;
 const DETAIL_FETCH_CONCURRENCY = 4;
+const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000;
+const DETAIL_CACHE_LIMIT = 128;
+const MAX_DETAIL_CHARS = 64 * 1024;
 
 const running = new Set();
 
@@ -63,12 +66,36 @@ async function mapConcurrent<T, R>(items: T[], fn: (item: T) => Promise<R>) {
 	return results;
 }
 
+// TMDB details use a fixed language and no region. Keep only successful snapshots for
+// this daily run, capped at 16 MiB of UTF-16 text. Each region gets its own mutable copy.
+function dailyDetailsLoader() {
+	const cache = new Map<number | string, { json: string; expiresAt: number }>();
+	return async (id: number | string) => {
+		const now = Date.now();
+		for (const [key, entry] of cache) {
+			if (entry.expiresAt > now) break;
+			cache.delete(key);
+		}
+		const cached = cache.get(id);
+		if (cached) return JSON.parse(cached.json);
+
+		const details = await tmdb.fetchMovieDetails(id);
+		if (details?.id === id && cache.size < DETAIL_CACHE_LIMIT) {
+			const json = JSON.stringify(details);
+			if (json.length <= MAX_DETAIL_CHARS) {
+				cache.set(id, { json, expiresAt: Date.now() + DETAIL_CACHE_TTL_MS });
+			}
+		}
+		return details;
+	};
+}
+
 // Everything showing or coming in a region, with details; shared by that region's subscribers.
-async function loadRegion(region: string): Promise<RegionData> {
+async function loadRegion(region: string, fetchDetails = tmdb.fetchMovieDetails): Promise<RegionData> {
 	const { movies, nowPlayingIds } = await tmdb.fetchRegionMovies(region);
 	const details = await mapConcurrent(
 		movies.map((movie) => movie.id),
-		(id) => tmdb.fetchMovieDetails(id),
+		fetchDetails,
 	);
 	const date = today();
 	const entries = [...details.values()].map((movieDetails: Json): RegionEntry => {
@@ -351,9 +378,10 @@ async function runDaily(client: import('discord.js').Client) {
 	for (const subscriber of await store.listSubscribers()) {
 		byRegion.set(subscriber.region, [...(byRegion.get(subscriber.region) ?? []), subscriber]);
 	}
+	const fetchDetails = byRegion.size > 1 ? dailyDetailsLoader() : tmdb.fetchMovieDetails;
 	for (const [region, subscribers] of byRegion) {
 		try {
-			const regionData = await loadRegion(region);
+			const regionData = await loadRegion(region, fetchDetails);
 			for (const subscriber of subscribers) {
 				await runGuarded(client, subscriber, regionData, 'daily').catch((error) =>
 					console.warn(`[movie] Run for ${subscriber.traktName ?? subscriber.traktUser} failed:`, error.message),
