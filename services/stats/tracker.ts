@@ -140,12 +140,33 @@ function startTracking(client: Client) {
 		}));
 	}
 
+	// Listing IDs costs more than it saves when most servers participate. Keep only
+	// the last count to choose the cheaper walk, and check each server live either way.
+	let sampled = 0;
 	const tick = every(TICK_MS, async () => {
-		await forWatched('Reading voice and activities', (guild) => {
+		const what = 'Reading voice and activities';
+		const previous = sampled;
+		sampled = 0;
+		const sample = (guild: Guild) => {
+			sampled++;
 			readVoice(guild);
 			if (presenceIntent) readActivities(guild);
-		});
-		await attempt('Storing the numbers', collector.flush);
+		};
+		try {
+			if (previous > client.guilds.cache.size / 2) {
+				await forWatched(what, sample);
+				return;
+			}
+			for (const id of getStore().enabledGuilds()) {
+				await attempt(what, () => {
+					const guild = client.guilds.cache.get(id);
+					if (guild?.available && isOn(id)) sample(guild);
+				});
+			}
+		}
+		finally {
+			await attempt('Storing the numbers', collector.flush);
+		}
 	});
 	const counters = every(COUNTER_MS, () => forWatched('Updating counters', async (guild) => {
 		await attempt('Reading the member count', () => readSize(guild));
