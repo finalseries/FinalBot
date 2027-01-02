@@ -47,6 +47,31 @@ test('counts add up, only for servers that turned statistics on', (t) => {
 	assert.deepEqual([store.enabledGuilds(), store.overview(G, 7).messages], [[G], 7]);
 });
 
+test('user candidates follow the supplied order and include either kind of activity from local midnight', (t) => {
+	const { store, add, clock } = open(t);
+	for (const id of ['old', 'next', 'voice', 'other']) store.turnOn(id);
+	add({
+		messages: [message(1, { ago: 12 }), message(1, { guild: 'old', ago: 13 }), message(1, { guild: 'other', user: BOB })],
+		voice: [{ ...voice(1, { ago: 12 }), guildId: 'voice' }, { ...voice(2, { ago: -1 }), guildId: 'next' }],
+	});
+	const ids = ['voice', 'old', G, 'other', 'next'];
+	assert.deepEqual(store.userGuildCandidates(ids, ANN, 1), ['voice', G, 'next']);
+	assert.deepEqual(store.userGuildCandidates(['old', 'voice'], ANN, 2), ['old', 'voice']);
+	assert.equal(store.overview('next', 1, { userId: ANN }).voiceSeconds, 0);
+	clock.at += DAY / 24;
+	assert.equal(store.overview('next', 1, { userId: ANN }).voiceSeconds, 2);
+});
+
+test('an overview uses the same instant for its dates and last hour across midnight', (t) => {
+	const midnight = Date.parse('2026-12-24T16:00:00Z');
+	let at = NOW;
+	const { store, add } = open(t, { now: () => at++ });
+	add({ messages: [message(1), message(2, { ago: -12 })] });
+	at = midnight - 1;
+	assert.equal(store.overview(G, 1).messages, 1);
+	assert.equal(store.overview(G, 1).messages, 2);
+});
+
 test('days are local days, compared with the stretch before', (t) => {
 	const { store, add } = open(t);
 	// 12 hours ago it was 00:30 the same day in Taipei, 13 hours ago 23:30 the day before.

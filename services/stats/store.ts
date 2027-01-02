@@ -314,6 +314,19 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 
 	// ── Reading ──
 
+	// Probe the (user, guild, hour) indexes once per allowed server, in the caller's order.
+	// Leave the upper bound to overview in case the hour changes, along with channel and voice exclusions.
+	function userGuildCandidates(guildIds: string[], userId: string, days: number): string[] {
+		const { start } = calendar.lastDays(days, now());
+		return all(
+			`SELECT g.value AS guild_id FROM json_each(?) AS g
+				WHERE EXISTS (SELECT 1 FROM message WHERE user_id = ? AND guild_id = g.value AND hour >= ?)
+					OR EXISTS (SELECT 1 FROM voice WHERE user_id = ? AND guild_id = g.value AND hour >= ?)
+				ORDER BY g.key`,
+			JSON.stringify(guildIds), userId, start, userId, start,
+		).map((row) => row.guild_id);
+	}
+
 	// The conditions for what counts in a server from hour `start` up to `end`.
 	function counts(table: 'message' | 'voice', { guildId, ignoredChannels, voiceExclude }: GuildConfig, start: number, end: number, { userId, channelId }: Scope = {}) {
 		const conditions = ['guild_id = ?', 'hour >= ?', 'hour < ?', 'channel_id NOT IN (SELECT value FROM json_each(?))'];
@@ -482,7 +495,7 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		timeZone: calendar.timeZone,
 		timezoneName: calendar.name,
 		addApiKey, apiKeys, apiKeyGuild, removeApiKey, isPublicChannel,
-		isEnabled, enabledGuilds, isPrivate, guildConfig, turnOn, turnOff, ignore, deleteGuild, setPrivate,
+		isEnabled, enabledGuilds, userGuildCandidates, isPrivate, guildConfig, turnOn, turnOff, ignore, deleteGuild, setPrivate,
 		addCounter, removeCounter, setRole, removeRole,
 		add, overview, heatmap, top, roleChanges, saveGrants,
 		close: () => db.close(),
