@@ -1,6 +1,8 @@
 const { test, beforeEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
-const { MessageFlags } = require('discord.js');
+const { EventEmitter } = require('node:events');
+const { Events, MessageFlags } = require('discord.js');
+const { onMessageCreate } = require('../host/messages.ts');
 const media = require('../services/media.ts');
 const admin = require('../services/adminApi.ts');
 
@@ -38,9 +40,11 @@ beforeEach((t) => {
 	download = async () => result;
 });
 
+let nextId = 0;
 function source(content = video, channelId = 'channel') {
 	const events = [];
-	return {
+	const message = {
+		id: String(++nextId),
 		events,
 		content,
 		channelId,
@@ -58,7 +62,43 @@ function source(content = video, channelId = 'channel') {
 			return { edit: async (payload) => events.push(payload) };
 		},
 	};
+	message.channel = { messages: { cache: new Map([[message.id, message]]) } };
+	return message;
 }
+
+test('a replay after the download reservation ends cannot parse the link again', async () => {
+	const client = new EventEmitter();
+	const original = source();
+	const posts = [];
+	onMessageCreate(client, (message) => posts.push(autoParseMessage(message)));
+	client.emit(Events.MessageCreate, original);
+	await Promise.all(posts);
+	client.emit(Events.MessageCreate, { ...original });
+	await Promise.all(posts);
+	assert.deepEqual(downloads, [video]);
+	assert.equal(original.events.filter((event) => event === 'deleted').length, 1);
+});
+
+test('a slow upload only deletes an evicted source if it can verify the original is unchanged', async () => {
+	for (const change of [null, { content: short }, { editedTimestamp: 42 }, { deletable: false }, 'offline']) {
+		const original = source();
+		const gate = Promise.withResolvers();
+		download = () => gate.promise;
+		const pending = autoParseMessage(original);
+		const messages = original.channel.messages;
+		messages.cache.clear();
+		let fetched;
+		messages.fetch = async (options) => {
+			fetched = options;
+			if (change === 'offline') throw new Error('disconnected');
+			return { ...original, ...change };
+		};
+		gate.resolve(result);
+		await pending;
+		assert.deepEqual(fetched, { message: original.id, force: true, cache: false });
+		assert.equal(original.events.includes('deleted'), change === null);
+	}
+});
 
 function command(url = video, channelId = 'channel', targetMessage) {
 	const replies = [];
