@@ -59,10 +59,13 @@ async function takeRole(role: Role, userId: string) {
 async function updateRole(role: Role, { add, remove }: { add: string[]; remove: string[] }) {
 	const granted: string[] = [];
 	const removed: string[] = [];
-	const jobs = [
-		...remove.map((userId) => ({ userId, run: takeRole, done: removed })),
-		...add.filter((userId) => (skipUntil.get(`${role.id}:${userId}`) ?? 0) <= Date.now()).map((userId) => ({ userId, run: giveRole, done: granted })),
-	].slice(0, RUN_LIMIT);
+	// Pick the whole batch before the first fetch, with removals taking priority.
+	const jobs = remove.slice(0, RUN_LIMIT).map((userId) => ({ userId, run: takeRole, done: removed }));
+	for (let i = 0; jobs.length < RUN_LIMIT && i < add.length; i++) {
+		const userId = add[i];
+		if ((skipUntil.get(`${role.id}:${userId}`) ?? 0) > Date.now()) continue;
+		jobs.push({ userId, run: giveRole, done: granted });
+	}
 	try {
 		for (const { userId, run, done } of jobs) {
 			if (isShuttingDown()) break;
