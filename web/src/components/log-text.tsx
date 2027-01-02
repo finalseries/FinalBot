@@ -56,7 +56,7 @@ function Marked({ text, names, onPerson, written = false }: { text: string; name
 			parts.push(at > MAX_TIME ? all : style === 'R' ? formatAgo(at) : clock.moment(at));
 		}
 		else if (url) {
-			parts.push(<a key={key} href={url} target="_blank" rel="noreferrer" className="text-tint hover:underline">在 Discord 打开</a>);
+			parts.push(<a key={key} href={url} target="_blank" rel="noreferrer" className={written ? 'underline underline-offset-4' : 'text-tint hover:underline'}>在 Discord 打开</a>);
 		}
 		else {
 			parts.push(character);

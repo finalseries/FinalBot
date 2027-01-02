@@ -1,5 +1,5 @@
 import { Archive, FileText, Lock, ScrollText, Search, UserRound, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { cn } from 'cn';
 import { IconTile } from '@/components/group-list';
@@ -20,8 +20,9 @@ import { useGuild } from '@/pages/server';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TYPING_MS = 300;
 const PERSON = /^\d{15,25}$/;
-const TIMES = { any: '任何时间', 1: '今天', 7: '最近 7 天', 30: '最近 30 天', custom: '自订日期' } as const;
-type Time = `${keyof typeof TIMES}`;
+// Days, or a word; in the order of the menu.
+const TIMES = [['any', '任何时间'], ['1', '今天'], ['7', '最近 7 天'], ['30', '最近 30 天'], ['custom', '自订日期']] as const;
+type Time = typeof TIMES[number][0];
 type Filters = Partial<Record<'category' | 'q' | 'time' | 'from' | 'to', string>>;
 
 // The filters are in the address, so going back and sharing a link work.
@@ -29,8 +30,7 @@ function useFilters() {
 	const [params, setParams] = useSearchParams();
 	const clock = useClock();
 	const get = (name: keyof Filters) => params.get(name) ?? '';
-	const asked = get('time');
-	const time = (asked in TIMES ? asked : 'any') as Time;
+	const time = TIMES.find(([value]) => value === get('time'))?.[0] ?? 'any';
 	const search: LogSearch = {};
 	if (get('category') in CATEGORIES) search.category = get('category');
 	if (get('q')) search.q = get('q');
@@ -55,12 +55,22 @@ function useFilters() {
 // Searches while typing. A person, chosen by pressing their name, is a token instead of an id.
 function SearchField({ q, nameOf, onSearch }: { q: string; nameOf: (id: string) => string; onSearch: (q: string) => void }) {
 	const [text, setText] = useState(q);
+	const sent = useRef(q);
 	useEffect(() => {
 		if (text.trim() === q) return undefined;
-		const timer = setTimeout(() => onSearch(text.trim()), TYPING_MS);
+		const timer = setTimeout(() => {
+			sent.current = text.trim();
+			onSearch(sent.current);
+		}, TYPING_MS);
 		return () => clearTimeout(timer);
 	// Only what was typed starts a search.
 	}, [text]);
+	// Searched another way: going back, or clearing all the filters.
+	useEffect(() => {
+		if (q === sent.current) return;
+		sent.current = q;
+		setText(q);
+	}, [q]);
 	const clear = () => {
 		setText('');
 		onSearch('');
@@ -169,10 +179,15 @@ export function Log() {
 	}
 
 	const entries = data?.pages.flatMap((page) => page.entries) ?? [];
-	const [today, yesterday] = [clock.day(Date.now()), clock.day(Date.now() - DAY_MS)];
+	const [today, yesterday] = [clock.date(Date.now()), clock.date(Date.now() - DAY_MS)];
+	const headingOf = (date: string, at: number) => {
+		if (date === today) return '今天';
+		if (date === yesterday) return '昨天';
+		return date.slice(0, 4) === today.slice(0, 4) ? clock.day(at) : clock.fullDay(at);
+	};
 	const days = new Map<string, LogEntry[]>();
 	for (const entry of entries) {
-		const day = clock.day(entry.at);
+		const day = clock.date(entry.at);
 		days.set(day, [...days.get(day) ?? [], entry]);
 	}
 	// Beside the list there is always one open; on a phone only when asked for.
@@ -189,11 +204,11 @@ export function Log() {
 				{/* key: what was searched another way, by pressing a name, starts the field anew */}
 				<div className="flex min-w-full flex-1 gap-2.5 sm:min-w-80">
 					<SearchField key={PERSON.test(search.q ?? '') ? search.q : 'text'} q={search.q ?? ''} nameOf={nameOf} onSearch={(q) => filter({ q })} />
-					<Select
+					<Select<Time>
 						label="时间"
 						value={time}
-						shown={TIMES[time]}
-						groups={[{ options: Object.entries(TIMES).map(([value, label]) => ({ value: value as Time, label })) }]}
+						shown={TIMES.find(([value]) => value === time)![1]}
+						groups={[{ options: TIMES.map(([value, label]) => ({ value, label })) }]}
 						onChange={(next) => filter({ time: next === 'any' ? '' : next, from: '', to: '' })}
 						className="shrink-0"
 					/>
@@ -222,7 +237,7 @@ export function Log() {
 					<div className="flex min-w-0 flex-col gap-5">
 						{[...days].map(([day, found]) => (
 							<section key={day}>
-								<h2 className="mb-2 px-3.5 text-[0.8125rem] font-medium text-muted-foreground">{day === today ? '今天' : day === yesterday ? '昨天' : day}</h2>
+								<h2 className="mb-2 px-3.5 text-[0.8125rem] font-medium text-muted-foreground">{headingOf(day, found[0].at)}</h2>
 								<ul className="overflow-hidden rounded-[1.125rem] bg-card">{found.map((entry) => <EntryRow key={entry.id} entry={entry} selected={isWide && entry === open} onSelect={() => setSelected(entry.id)} />)}</ul>
 							</section>
 						))}

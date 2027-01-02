@@ -62,7 +62,7 @@ function sampleLog() {
 		])],
 		[9, 'messages', '编辑讯息', 'changed', lines([
 			['作者', person(KIRA.id, KIRA)], ['频道', place(CHAT)], ['讯息', `https://discord.com/channels/${GUILDS[1].id}/${CHAT.id}/400000000000000001`],
-			['改前', `\n${quote('明天七点', 400)}`], ['改后', `\n${quote('明天八点', 400)}`],
+			['改前', `\n${quote('明天七点', 400)}`], ['改后', `\n${quote(`明天八点，见 https://discord.com/channels/${GUILDS[1].id}/${CHAT.id}/400000000000000002`, 400)}`],
 		])],
 		[14, 'voice', '切换语音频道', 'changed', lines([['成员', person(KIRA.id, KIRA)], ['频道', `${place(LOBBY)} → ${place({ id: '299', name: 'Kira 的频道' }, true)}`]])],
 		[40, 'moderation', '禁言成员', 'removed', lines([['对象', person(FISH.id, FISH)], ['操作者', person(MOON.id, MOON)], ['理由', '洗频'], ['禁言到', `无 → ${when(clock + 20 * 60_000)}`]])],

@@ -195,6 +195,11 @@ async function main() {
 		const { text: found } = await until('明天八点');
 		if (found.includes('批量删除讯息') || !found.includes('Kira')) problems.push('the search for a person did not narrow the log');
 		await picture('log-search');
+		await send('Page.navigate', { url: `${base}${ANIME}/log?q=nobody` });
+		await until('没有结果');
+		await press(button('清除条件'));
+		await until('批量删除讯息');
+		if (await run('document.querySelector("[aria-label=\'搜索记录\']").value')) problems.push('the search field kept what was cleared');
 		report('searching the log');
 
 		// Its settings: a choice is saved and still there after loading again.
