@@ -17,7 +17,7 @@ For people and agents changing FinalBot. Checks and evidence are in [verificatio
 
 `npm run deploy` and `npm run docker:release` are the stable versions of the last two and affect production.
 
-Stop `finalbot-dev` on Coolify before starting the bot locally, because both use the same Discord token.
+Doppler `dev` uses the same Discord token as `finalbot-dev` on Coolify. Before starting the bot locally with that token, ask the user to approve stopping `finalbot-dev`, and start it again when you finish. With your own bot token in `.env`, leave Coolify alone.
 
 ## Doppler
 
