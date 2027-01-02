@@ -109,14 +109,14 @@ function Ignored({ guildId, settings }: { guildId: string; settings: Settings })
 	const known = new Map(settings.channels.map((channel) => [channel.id, channel]));
 	const left = settings.channels.filter(({ id }) => !settings.ignored.some((one) => one.id === id)).map((channel) => ({ ...channel, missing: null }));
 	return (
-		<Group title="不记录的频道" footer={<><Problem error={save.error} /><p>不记这些频道的讯息和语音，底下的频道和讨论串也一起排除。</p></>}>
+		<Group title="不记录的频道" footer={<><Problem error={save.error} /><p>不记这些频道的讯息和语音，底下的频道和讨论串也一起排除。{!settings.isAdmin && '你看不到的频道，只有拥有者和管理员能重新记录。'}</p></>}>
 			{settings.ignored.map(({ id }) => {
 				const label = known.has(id) ? labelOf(known.get(id)!) : UNSEEN;
 				return (
 					<Row
 						key={id}
 						title={label}
-						icon={<button type="button" aria-label={`重新记录 ${label}`} disabled={save.isPending} onClick={() => save.mutate({ ignore: id, on: false })} className="rounded-full text-[#ff3b30] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"><CircleMinus className="size-5.5" aria-hidden /></button>}
+						icon={<button type="button" aria-label={`重新记录 ${label}`} disabled={save.isPending || !(known.has(id) || settings.isAdmin)} onClick={() => save.mutate({ ignore: id, on: false })} className="rounded-full text-[#ff3b30] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"><CircleMinus className="size-5.5" aria-hidden /></button>}
 					/>
 				);
 			})}

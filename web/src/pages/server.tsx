@@ -84,7 +84,8 @@ function TabBar({ guild, pages }: { guild: Guild; pages: Page[] }) {
 
 export function Server({ me }: { me: Me }) {
 	const { guild: id } = useParams();
-	const { pathname } = useLocation();
+	// The router takes an address with a slash at the end too.
+	const pathname = useLocation().pathname.replace(/\/+$/, '');
 	const guild = me.guilds.find((one) => one.id === id);
 	const page = [...PAGES, API_PAGE, LOG_PAGE, LOG_SETTINGS].find(({ path }) => pathname === `/servers/${id}${path}`);
 	useTitle(...(guild ? [page?.label ?? '', guild.name] : ['看不到这个服务器']));

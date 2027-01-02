@@ -219,8 +219,10 @@ async function main() {
 		await until('不再保存记录？');
 		await picture('log-settings-confirm');
 		await press(button('取消'));
-		await send('Page.navigate', { url: `${base}${ANIME}/log/settings` });
+		// A slash at the end is the same page.
+		await send('Page.navigate', { url: `${base}${ANIME}/log/settings/` });
 		await until('永久');
+		if (await run('document.querySelector("h1").textContent') !== '日志设定') problems.push('no title with a slash at the end');
 		await press('document.querySelector("[aria-label=\'保存多久\']")');
 		await press(option('1 年'));
 		await until('只保存 1 年？');
