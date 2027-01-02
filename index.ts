@@ -78,6 +78,7 @@ const { commands, host } = collectCommands();
 for (const intent of host.intents) {
 	if (!clientIntents.includes(intent)) clientIntents.push(intent);
 }
+clientPartials.push(...host.partials);
 
 const client = new Client({
 	intents: clientIntents,

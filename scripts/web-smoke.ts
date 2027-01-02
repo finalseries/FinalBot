@@ -18,7 +18,7 @@ const CHROME = [
 	'/usr/bin/chromium',
 ].find((file) => file && fs.existsSync(file));
 const WAIT_MS = 10 * 1000;
-const [BUSY, , EMPTY] = GUILDS.map(({ id }) => `/servers/${id}`);
+const [BUSY, ANIME, EMPTY, LOG_ONLY] = GUILDS.map(({ id }) => `/servers/${id}`);
 // What must be on the page before it counts as loaded.
 const PAGES = [
 	{ name: 'servers', url: '/', text: '选择服务器' },
@@ -27,6 +27,10 @@ const PAGES = [
 	{ name: 'voice', url: `${BUSY}/voice`, text: 'moonlight' },
 	{ name: 'api', url: `${BUSY}/api`, text: '还没有密钥' },
 	{ name: 'empty', url: EMPTY, text: '这段时间没有记录' },
+	{ name: 'log', url: `${ANIME}/log`, text: '更早的记录', also: ['<t:99999999999999:f>', 'Kira 的频道'] },
+	{ name: 'log-settings', url: `${ANIME}/log/settings`, text: '不记录的频道', also: ['收不到成员事件', '90 天'] },
+	{ name: 'log-not-admin', url: `${BUSY}/log`, text: '只有拥有者和管理员能看记录' },
+	{ name: 'log-off', url: LOG_ONLY, text: '没有保存记录' },
 	{ name: 'other-server', url: '/servers/1', text: '看不到这个服务器' },
 	{ name: 'not-found', url: '/nothing/here', text: '找不到这个页面' },
 ];
@@ -34,7 +38,7 @@ const SCREENS = [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phone',
 
 // Runs in the page.
 const LOOK = `(() => {
-	const nameless = [...document.querySelectorAll('button, a, input')].filter((one) => !(one.textContent.trim() || one.getAttribute('aria-label') || one.labels?.length));
+	const nameless = [...document.querySelectorAll('button, a, input, select')].filter((one) => one.ariaHidden !== 'true' && !(one.textContent.trim() || one.getAttribute('aria-label') || one.labels?.length));
 	return { text: document.body.innerText, title: document.title, wide: document.documentElement.scrollWidth - innerWidth, nameless: nameless.map((one) => one.outerHTML.slice(0, 120)) };
 })()`;
 
@@ -64,7 +68,8 @@ async function connect(profile: string, problems: string[]) {
 		waiting.set(++last, resolve);
 		socket.send(JSON.stringify({ id: last, method, params }));
 	});
-	const run = async (expression: string) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+	// Nothing comes back from a page that is just loading again.
+	const run = async (expression: string) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
 	const close = async () => {
 		if (chrome.exitCode !== null || chrome.signalCode !== null) return;
 		const gone = new Promise((resolve) => chrome.once('exit', resolve));
@@ -160,6 +165,64 @@ async function main() {
 		await run('[...document.querySelectorAll("button")].find((one) => one.textContent === "我存好了")?.click()');
 		await until('还没有密钥');
 		report('making and removing an API key');
+
+		// The log on a phone: what was deleted in bulk opens in a sheet, and pressing a name searches for that person.
+		const press = async (find: string) => {
+			const end = Date.now() + WAIT_MS;
+			let at: Json = null;
+			// Where it stands still: sheets and menus move at first.
+			for (let last = ''; Date.now() < end; await sleep(100)) {
+				at = await run(`(() => { const one = ${find}; if (!one) return null; one.scrollIntoView({ block: 'nearest' }); const { x, y, width, height } = one.getBoundingClientRect(); return { x: x + width / 2, y: y + height / 2 }; })()`);
+				if (at && JSON.stringify(at) === last) break;
+				last = JSON.stringify(at);
+			}
+			if (!at) return void problems.push(`nothing to press: ${find}`);
+			for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+		};
+		const button = (text: string) => `[...document.querySelectorAll('button')].findLast((one) => one.textContent.startsWith('${text}') && one.checkVisibility())`;
+		const option = (text: string) => `[...document.querySelectorAll('[role=option]')].find((one) => one.textContent.includes('${text}'))`;
+		await send('Page.navigate', { url: `${base}${ANIME}/log?category=messages` });
+		await until('批量删除讯息');
+		await press(button('批量删除讯息'));
+		await press(button('看原文'));
+		await until('洗频 12');
+		await picture('log-sheet');
+		await press('document.querySelector("[aria-label=\'关闭\']")');
+		await press(button('编辑讯息'));
+		await press(button('Kira'));
+		const end = Date.now() + WAIT_MS;
+		while ((await run(LOOK))?.text.includes('批量删除讯息') && Date.now() < end) await sleep(50);
+		const { text: found } = await until('明天八点');
+		if (found.includes('批量删除讯息') || !found.includes('Kira')) problems.push('the search for a person did not narrow the log');
+		await picture('log-search');
+		await send('Page.navigate', { url: `${base}${ANIME}/log?q=nobody` });
+		await until('没有结果');
+		await press(button('清除条件'));
+		await until('批量删除讯息');
+		if (await run('document.querySelector("[aria-label=\'搜索记录\']").value')) problems.push('the search field kept what was cleared');
+		report('searching the log');
+
+		// Its settings: a choice is saved and still there after loading again.
+		await send('Page.navigate', { url: `${base}${ANIME}/log/settings` });
+		await until('不记录的频道');
+		await press('document.querySelector("[aria-label=\'语音发到哪里\']")');
+		await picture('log-settings-menu');
+		await press(option('一般聊天'));
+		await until('所有人都看得到 #一般聊天');
+		await press('document.querySelector("[aria-label=\'加入不记录的频道\']")');
+		await press(option('工作人员'));
+		await until('#工作人员');
+		await press('document.querySelector("[aria-label=\'保存多久\']")');
+		await press(option('永久'));
+		await until('永久');
+		await press('document.querySelector("[aria-label=\'保存记录\']")');
+		await until('不再保存记录？');
+		await picture('log-settings-confirm');
+		await press(button('取消'));
+		await send('Page.navigate', { url: `${base}${ANIME}/log` });
+		await until('日志设定变更（网页）');
+		await until('永久保存');
+		report('changing the log settings');
 
 		// After an update the old files are gone: the page loads itself again once, then says something is wrong.
 		await send('Network.enable');

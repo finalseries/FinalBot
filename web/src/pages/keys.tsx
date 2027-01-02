@@ -128,8 +128,8 @@ export function Keys() {
 						))}
 					</dl>
 					<p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-						<a href={DOCS} target="_blank" rel="noreferrer" className="underline underline-offset-4">完整说明</a>
-						<a href="/api/v1/openapi.json" target="_blank" rel="noreferrer" className="underline underline-offset-4">OpenAPI 档</a>
+						<a href={DOCS} target="_blank" rel="noreferrer" className="text-tint hover:underline">完整说明</a>
+						<a href="/api/v1/openapi.json" target="_blank" rel="noreferrer" className="text-tint hover:underline">OpenAPI 档</a>
 					</p>
 				</CardContent>
 			</Card>

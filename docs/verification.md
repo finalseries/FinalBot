@@ -62,6 +62,7 @@
 | `services/mediaPost.ts`、`services/adminApi.ts`          | 失败时 `reportParse` 收到 `result=failed`，空档的 `error_message` 以 `empty_file` 开头                                    |
 | `services/autoParseChannels.ts`、`commands/utility/auto-parse.ts`、`index.ts` 订阅判断 | `node --test test/auto-parse-channels.test.js` 通过；读码确认先上报活动，再判断订阅，最后取链接 |
 | `index.ts` 自动处理（MessageCreate）                     | 删原讯息契约（下）                                                                                                        |
+| `services/serverLog/`、`plugins/logger.ts` | `test/server-log.test.js`、`test/web-log.test.js`、`test/plugin-host.test.js` 通过；真实频道的卡片由老板在测试 bot 上看 |
 | `services/sites/linkhub.ts`                              | `test/linkhub-gif.test.js` 通过：GIF 优先、失败回退 mp4；LinkHub 空档改走本机解析重试一次                                 |
 | slash 指令（`/x`、「解析链接」）                         | 改了指令定义要提醒跑 `npm run deploy:dev`（只注册到测试 bot）；真实入口截图由 Tess／老板在测试 bot 上验，开发者不自己登入 |
 | `services/sites/chain.ts`、`deadline.ts`、`video.ts`（yt-dlp 参数）、`linkhub.ts` 下载 | 空影片自动重试契约（下）：`test/fallback-chain.test.js`、`media-post.test.js`、`ytdlp-args.test.js`、`linkhub-multi-item.test.js`、`line-busy.test.js` 通过，**加上 dev 容器里跑 `test/ytdlp-stub.test.js` 的输出**（假 yt-dlp 的独立子进程测试） |

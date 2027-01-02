@@ -49,7 +49,7 @@ function Leaders({ guildId, days, kind, title, format, color, more }: { guildId:
 			query={useTop(guildId, kind, days)}
 			isEmpty={(rows) => !rows.length}
 			height="h-48"
-			action={more && <Link to={more} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>看全部</Link>}
+			action={more && <Link to={more} className={buttonVariants({ variant: 'ghost', size: 'xs', className: 'text-tint' })}>看全部</Link>}
 		>
 			{(rows) => <Ranking kind={kind} rows={rows.slice(0, LEADERS)} format={format} color={color} />}
 		</Panel>

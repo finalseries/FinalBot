@@ -15,7 +15,7 @@ function DayTooltip({ metric, active, payload }: { metric: Metric; active?: bool
 	const point = payload?.[0]?.payload;
 	if (!active || !point) return null;
 	return (
-		<div className="rounded-lg border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-md">
+		<div className="rounded-xl bg-popover px-3 py-2 text-xs text-popover-foreground shadow-xl ring-1 shadow-black/15 ring-border backdrop-blur-2xl">
 			<div className="text-muted-foreground">{formatDay(point.date, true)}</div>
 			<div className="font-medium tabular-nums">{METRICS[metric].format(point.raw)}</div>
 		</div>
