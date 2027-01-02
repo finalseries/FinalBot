@@ -18,7 +18,7 @@ const CHROME = [
 	'/usr/bin/chromium',
 ].find((file) => file && fs.existsSync(file));
 const WAIT_MS = 10 * 1000;
-const [BUSY, , EMPTY] = GUILDS.map(({ id }) => `/servers/${id}`);
+const [BUSY, ANIME, EMPTY, LOG_ONLY] = GUILDS.map(({ id }) => `/servers/${id}`);
 // What must be on the page before it counts as loaded.
 const PAGES = [
 	{ name: 'servers', url: '/', text: '选择服务器' },
@@ -27,6 +27,10 @@ const PAGES = [
 	{ name: 'voice', url: `${BUSY}/voice`, text: 'moonlight' },
 	{ name: 'api', url: `${BUSY}/api`, text: '还没有密钥' },
 	{ name: 'empty', url: EMPTY, text: '这段时间没有记录' },
+	{ name: 'log', url: `${ANIME}/log`, text: '更早的记录', also: ['有人要一起看新番吗', 'Kira 的频道'] },
+	{ name: 'log-settings', url: `${ANIME}/log/settings`, text: '不记录的频道', also: ['这个 bot 没有开启成员事件'] },
+	{ name: 'log-not-admin', url: `${BUSY}/log`, text: '只有拥有者和管理员能看记录' },
+	{ name: 'log-off', url: LOG_ONLY, text: '网页上还没有保存记录' },
 	{ name: 'other-server', url: '/servers/1', text: '看不到这个服务器' },
 	{ name: 'not-found', url: '/nothing/here', text: '找不到这个页面' },
 ];
@@ -34,7 +38,7 @@ const SCREENS = [{ name: 'desktop', width: 1440, height: 900 }, { name: 'phone',
 
 // Runs in the page.
 const LOOK = `(() => {
-	const nameless = [...document.querySelectorAll('button, a, input')].filter((one) => !(one.textContent.trim() || one.getAttribute('aria-label') || one.labels?.length));
+	const nameless = [...document.querySelectorAll('button, a, input, select')].filter((one) => !(one.textContent.trim() || one.getAttribute('aria-label') || one.labels?.length));
 	return { text: document.body.innerText, title: document.title, wide: document.documentElement.scrollWidth - innerWidth, nameless: nameless.map((one) => one.outerHTML.slice(0, 120)) };
 })()`;
 
@@ -161,6 +165,38 @@ async function main() {
 		await run('[...document.querySelectorAll("button")].find((one) => one.textContent === "我存好了")?.click()');
 		await until('还没有密钥');
 		report('making and removing an API key');
+
+		// The log: pressing a name searches for that person, and what was deleted in bulk opens.
+		await send('Page.navigate', { url: `${base}${ANIME}/log?category=messages` });
+		await until('批量删除讯息');
+		await run('[...document.querySelectorAll("button")].find((one) => one.textContent === "看原文").click()');
+		await until('洗频 12');
+		await run('[...document.querySelectorAll("button")].find((one) => one.textContent === "@Kira").click()');
+		const { text: found } = await until('清除条件');
+		for (let tries = 0; (await run(LOOK)).text.includes('批量删除讯息') && tries < 100; tries++) await sleep(50);
+		if (!found || !(await run(LOOK)).text.includes('明天八点') || (await run(LOOK)).text.includes('批量删除讯息')) problems.push('the search for a person did not narrow the log');
+		await picture('log-search');
+		report('searching the log');
+
+		// Its settings: a choice is saved and still there after loading again.
+		const choose = (label: string, value: string) => run(`(() => {
+			const select = [...document.querySelectorAll('select')].find((one) => (one.labels?.[0]?.textContent ?? one.getAttribute('aria-label')) === '${label}');
+			Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, [...select.options].find((one) => one.textContent.includes('${value}')).value);
+			select.dispatchEvent(new Event('change', { bubbles: true }));
+		})()`);
+		await send('Page.navigate', { url: `${base}${ANIME}/log/settings` });
+		await until('不记录的频道');
+		await choose('语音', '一般聊天');
+		await until('所有人都看得到 #一般聊天');
+		await choose('加入不记录的频道', '工作人员');
+		await until('# 工作人员');
+		await run('[...document.querySelectorAll("button")].find((one) => one.textContent === "7 天").click()');
+		await until('超过 7 天的记录会马上删除');
+		await picture('log-settings-changed');
+		await run('[...document.querySelectorAll("button")].find((one) => one.textContent === "取消").click()');
+		await send('Page.navigate', { url: `${base}${ANIME}/log` });
+		await until('日志设定变更（网页）');
+		report('changing the log settings');
 
 		// After an update the old files are gone: the page loads itself again once, then says something is wrong.
 		await send('Network.enable');

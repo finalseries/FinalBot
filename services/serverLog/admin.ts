@@ -1,4 +1,5 @@
 const { MessageFlags, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
+const { missingToPost }: import('./permissions.ts').Api = require('./permissions.ts');
 const { ALL_CATEGORIES, CATEGORIES, getStore }: import('./store.ts').Api = require('./store.ts');
 const { readsContent, seesMembers }: import('./tracker.ts').Api = require('./tracker.ts');
 import type { Category } from './store.ts';
@@ -6,14 +7,6 @@ import type { Category } from './store.ts';
 // What /logger does. Every answer is only for whoever asked.
 
 type GuildInteraction = import('discord.js').ChatInputCommandInteraction<'cached'>;
-
-// To post a log entry; the file is the text of messages deleted in bulk.
-const NEEDED = [
-	[PermissionFlagsBits.ViewChannel, '查看频道'],
-	[PermissionFlagsBits.SendMessages, '发送消息'],
-	[PermissionFlagsBits.EmbedLinks, '嵌入链接'],
-	[PermissionFlagsBits.AttachFiles, '附加文件'],
-] as const;
 
 // What can't be logged with the permissions and intents the bot has now.
 function gaps({ client, guild }: GuildInteraction) {
@@ -35,8 +28,7 @@ function turnOn(interaction: GuildInteraction) {
 	const { guild } = interaction;
 	const channel = (interaction.options.getChannel('channel') ?? interaction.channel) as import('discord.js').GuildBasedChannel | null;
 	if (!channel?.isTextBased() || channel.isThread() || channel.isVoiceBased()) return '请用 channel 选一个文字频道。';
-	const permissions = channel.permissionsFor(guild.members.me!);
-	const missing = NEEDED.filter(([bit]) => !permissions.has(bit)).map(([, name]) => name);
+	const missing = missingToPost(channel.permissionsFor(guild.members.me!).bitfield);
 	if (missing.length) return `没有开启：bot 在 <#${channel.id}> 缺少权限：${missing.join('、')}。`;
 	const categories = chosen(interaction);
 	getStore().setChannel(guild.id, categories, channel.id);
@@ -62,10 +54,11 @@ function setIgnored(interaction: GuildInteraction, ignore: boolean) {
 }
 
 function describe(interaction: GuildInteraction) {
-	const { channels, ignored } = getStore().guildLog(interaction.guildId);
+	const { channels, ignored, keepDays } = getStore().guildLog(interaction.guildId);
 	return [
 		...ALL_CATEGORIES.map((category) => `**${CATEGORIES[category]}**：${channels[category] ? `<#${channels[category]}>` : '没有开启'}`),
 		`**不记录的频道**：${ignored.map((id) => `<#${id}>`).join(' ') || '没有'}`,
+		...(keepDays ? [`**网页上的记录**：保存 ${keepDays} 天`] : []),
 		...gaps(interaction),
 	].join('\n');
 }

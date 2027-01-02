@@ -10,11 +10,12 @@ const { createLimiter }: import('./limiter.ts').Api = require('./limiter.ts');
 const { createSealer, readCookie }: import('./session.ts').Api = require('./session.ts');
 const { SignedOut }: import('./discord.ts').Api = require('./discord.ts');
 import type { DiscordUser, ManagedGuild } from './discord.ts';
+import type { ServerLog } from './serverLog.ts';
 import type { Store } from '../stats/store.ts';
 
 // The web page's server: sign-in, who may see what, and the numbers. The page itself (web/) is plain
 // files. The numbers come from the statistics' own file (services/stats/store.ts). All this ever writes there
-// are a server's API keys.
+// are a server's API keys. The server log's settings and entries are in serverLog.ts.
 
 type Discord = ReturnType<import('./discord.ts').Api['createDiscord']>;
 type Numbers = Pick<Store, 'addApiKey' | 'apiKeys' | 'removeApiKey' | 'enabledGuilds' | 'overview' | 'heatmap' | 'top' | 'timezoneName'>;
@@ -47,7 +48,7 @@ function safeNext(next: unknown) {
 	return typeof next === 'string' && /^\/(?![/\\])[^\\\s]{0,200}$/.test(next) ? next : '/';
 }
 
-function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api: otherPrograms = null }: {
+function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api: otherPrograms = null, serverLog = null }: {
 	// null: sign-in is not set up; the page still opens and says so.
 	discord: Discord | null;
 	store: Numbers;
@@ -58,6 +59,8 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 	sourceUrl: string;
 	// /api/v1 (api.ts); null: without a bot token it can't work, so it isn't there.
 	api?: Json;
+	// null: as above.
+	serverLog?: ServerLog | null;
 }) {
 	const app = express();
 	const sealer = createSealer(secret);
@@ -122,12 +125,16 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		response.json({ ok: true });
 	});
 
-	// The servers this person manages that also turned statistics on.
+	type Part = 'stats' | 'log';
+	// The log's settings open wherever the bot is, so that it can be turned on here.
+	const serversWith = (part: Part) => new Set(part === 'stats' ? store.enabledGuilds() : serverLog?.guilds() ?? []);
+
+	// The servers this person manages and where there is something to see.
 	async function visibleGuilds({ token, user }: { token: string; user: DiscordUser }) {
 		// By sign-in, not by person: one that was revoked must not live on another's answer.
 		const managed = await guildsOf(`${user.id}:${token}`, () => discord!.guilds(token));
-		const on = new Set(store.enabledGuilds());
-		return managed.filter(({ id }) => on.has(id));
+		const [stats, log] = [serversWith('stats'), serversWith('log')];
+		return managed.map((guild) => ({ ...guild, stats: stats.has(guild.id), log: log.has(guild.id) })).filter((guild) => guild.stats || guild.log);
 	}
 
 	const wait = createLimiter();
@@ -151,23 +158,23 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		return response.status(204).end();
 	});
 
-	const page = { timezone: store.timezoneName, sourceUrl, apiReady: Boolean(otherPrograms) };
+	const page = { timezone: store.timezoneName, sourceUrl, apiReady: Boolean(otherPrograms), timeZone: serverLog?.timeZone ?? null };
 	app.get('/api/me', async (request: Json, response: Json) => {
 		const session = discord && sessionOf(request);
 		if (!session) return response.json({ user: null, loginReady: Boolean(discord), guilds: [], ...page });
 		const guilds = await visibleGuilds(session);
-		return response.json({ user: session.user, loginReady: true, guilds: guilds.map(({ id, name, icon }) => ({ id, name, icon })), ...page });
+		return response.json({ user: session.user, loginReady: true, guilds: guilds.map(({ id, name, icon, stats, log, seesAll: admin }) => ({ id, name, icon, stats, log, admin })), ...page });
 	});
 
 	// Somebody else's server and one that doesn't exist look the same.
-	const reads = async (request: Json, response: Json, read: (guild: ManagedGuild, days: number) => Promise<Json>) => {
+	const reads = async (request: Json, response: Json, read: (guild: ManagedGuild, days: number, user: DiscordUser) => Promise<Json>, part: Part = 'stats') => {
 		const session = discord && sessionOf(request);
 		if (!session) return response.status(401).json({ error: 'signedOut' });
-		const guild = (await visibleGuilds(session)).find(({ id }) => id === request.params.guild);
+		const guild = (await visibleGuilds(session)).find((one) => one.id === request.params.guild && one[part]);
 		if (!guild) return response.status(404).json({ error: 'notFound' });
 		const days = Number(request.query.days ?? 14);
 		if (!DAYS.includes(days)) return response.status(400).json({ error: 'badRequest' });
-		return response.json(await read(guild, days));
+		return response.json(await read(guild, days, session.user));
 	};
 
 	app.get('/api/guilds/:guild/overview', (request: Json, response: Json) =>
@@ -184,23 +191,24 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		});
 	});
 
-	// ── A server's keys for /api/v1 ──
-
 	// Changing something: asks Discord again right now, and only listens to this page. Another site can make a
 	// browser send its cookie along, but not this header.
-	const changes = async (request: Json, response: Json, change: (guildId: string, user: DiscordUser) => Json) => {
+	const changes = async (request: Json, response: Json, change: (guild: ManagedGuild, user: DiscordUser) => Json, part: Part = 'stats') => {
 		if (request.headers['x-finalbot'] !== '1') return response.status(403).json({ error: 'forbidden' });
 		const session = discord && sessionOf(request);
 		if (!session) return response.status(401).json({ error: 'signedOut' });
 		const id = request.params.guild;
-		if (!store.enabledGuilds().includes(id) || !(await discord!.guilds(session.token)).some((guild) => guild.id === id)) return response.status(404).json({ error: 'notFound' });
-		return change(id, session.user);
+		const guild = serversWith(part).has(id) && (await discord!.guilds(session.token)).find((one) => one.id === id);
+		if (!guild) return response.status(404).json({ error: 'notFound' });
+		return change(guild, session.user);
 	};
+
+	// ── A server's keys for /api/v1 ──
 
 	if (otherPrograms) {
 		app.get('/api/guilds/:guild/keys', (request: Json, response: Json) => reads(request, response, async (guild) => store.apiKeys(guild.id)));
 
-		app.post('/api/guilds/:guild/keys', express.json({ limit: '2kb' }), (request: Json, response: Json) => changes(request, response, (guildId, user) => {
+		app.post('/api/guilds/:guild/keys', express.json({ limit: '2kb' }), (request: Json, response: Json) => changes(request, response, ({ id: guildId }, user) => {
 			const given = request.body?.name;
 			const name = typeof given === 'string' ? given.replace(/\s+/g, ' ').trim() : '';
 			if (!name || name.length > KEY_NAME_LENGTH) return response.status(400).json({ error: 'badName' });
@@ -218,12 +226,24 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 		}));
 
 		// A key name can be "." or "..", which a browser removes from URL paths.
-		app.delete(['/api/guilds/:guild/keys', '/api/guilds/:guild/keys/:name'], (request: Json, response: Json) => changes(request, response, (guildId, user) => {
+		app.delete(['/api/guilds/:guild/keys', '/api/guilds/:guild/keys/:name'], (request: Json, response: Json) => changes(request, response, ({ id: guildId }, user) => {
 			const name = request.params.name ?? request.query.name;
 			if (typeof name !== 'string' || !store.removeApiKey(guildId, name)) return response.status(404).json({ error: 'notFound' });
 			console.log(`[web] ${user.id} removed an API key of ${guildId}.`);
 			return response.json({ ok: true });
 		}));
+	}
+
+	// ── The server log ──
+
+	if (serverLog) {
+		app.get('/api/guilds/:guild/log', (request: Json, response: Json) => reads(request, response, async (guild) => serverLog.entries(guild, request.query), 'log'));
+		app.get('/api/guilds/:guild/log/settings', (request: Json, response: Json) => reads(request, response, (guild, _days, user) => serverLog.settings(guild, user.id), 'log'));
+		app.get('/api/guilds/:guild/log/:entry/file', (request: Json, response: Json) => reads(request, response, async (guild) => serverLog.file(guild, request.params.entry), 'log'));
+		app.patch('/api/guilds/:guild/log/settings', express.json({ limit: '2kb' }), (request: Json, response: Json) => changes(request, response, async (guild, user) => {
+			await serverLog.change(guild, user, request.body);
+			return response.json({ ok: true });
+		}, 'log'));
 	}
 
 	app.use(['/api', '/auth'], (_request: Json, response: Json) => response.status(404).json({ error: 'notFound' }));
@@ -256,6 +276,7 @@ function createWebApp({ discord, store, secret, secure, distDir, sourceUrl, api:
 			response.clearCookie(SESSION, cookie);
 			return response.status(401).json({ error: 'signedOut' });
 		}
+		if (error.name === 'Refused') return response.status(error.status).json({ error: error.message });
 		// A malformed address, e.g. /api/guilds/%, or a body that isn't JSON or is too long.
 		if (error instanceof URIError || (error.expose && error.status < 500)) return response.status(400).json({ error: 'badRequest' });
 		console.warn(`[web] ${request.method} ${request.baseUrl}${request.route?.path ?? ''} failed:`, error.message);

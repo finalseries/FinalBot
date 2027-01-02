@@ -314,13 +314,73 @@ test('the settings survive a restart and are forgotten with their channel or ser
 	store.setChannel(GUILD, ['voice'], null);
 	store.setIgnored(GUILD, CHAT, true);
 	store.setIgnored(GUILD, CHAT, true);
-	assert.deepEqual(other.guildLog(GUILD), { channels: { messages: LOG }, ignored: [CHAT] });
+	assert.deepEqual(other.guildLog(GUILD), { channels: { messages: LOG }, ignored: [CHAT], keepDays: 0 });
 	store.forgetChannel(GUILD, LOG);
 	assert.equal(other.channelFor(GUILD, 'messages'), undefined);
 	store.forgetGuild(GUILD);
 	store.close();
-	assert.deepEqual(other.guildLog(GUILD), { channels: {}, ignored: [] });
+	assert.deepEqual(other.guildLog(GUILD), { channels: {}, ignored: [], keepDays: 0 });
 	other.close();
+});
+
+test('entries are kept only for a server that wants it, found again, and gone after their days', () => {
+	let now = Date.parse('2027-01-02T12:00:00Z');
+	const DAY = 24 * 60 * 60 * 1000;
+	const store = createLogStore(':memory:', { now: () => now });
+	const entry = (text, extra) => ({ category: 'messages', title: '删除讯息', color: 1, text, names: {}, ...extra });
+	store.setKeepDays(GUILD, 30);
+	store.setKeepDays('999', 30);
+	store.record(GUILD, entry('**作者**：<@500>（foo\\_bar）', { names: { 500: 'Ann' } }));
+	now += DAY;
+	store.record(GUILD, entry('100% sure', { category: 'voice' }));
+	store.record(GUILD, entry('见附件', { file: 'spam 1' }));
+	store.record('999', entry('100% elsewhere'));
+	const texts = (search) => store.entries(GUILD, { limit: 10, ...search }).map(({ text }) => text.slice(0, 6));
+	assert.deepEqual(texts({}), ['见附件', '100% s', '**作者**']);
+	for (const text of ['foo_bar', '500', 'ann']) assert.deepEqual(texts({ text }), ['**作者**'], text);
+	assert.deepEqual(texts({ text: 'SPAM' }), ['见附件']);
+	// % and _ are letters, not placeholders.
+	assert.deepEqual(texts({ text: '0%' }), ['100% s']);
+	assert.deepEqual(texts({ text: '%s' }), []);
+	assert.deepEqual(texts({ category: 'voice' }), ['100% s']);
+	assert.deepEqual(texts({ from: now }), ['见附件', '100% s']);
+	assert.deepEqual(texts({ to: now }), ['**作者**']);
+	const [newest] = store.entries(GUILD, { limit: 1 });
+	assert.equal(newest.hasFile, true);
+	assert.deepEqual(texts({ before: newest.id }), ['100% s', '**作者**']);
+	assert.equal(store.file(GUILD, newest.id), 'spam 1');
+	assert.equal(store.file('999', newest.id), null);
+
+	now += 29 * DAY + 1;
+	// Out of reach at once, whenever the bot cleans up.
+	assert.deepEqual(texts({}), ['见附件', '100% s']);
+	assert.equal(store.prune(), 1);
+	store.setKeepDays(GUILD, 7);
+	store.setKeepDays(GUILD, 90);
+	assert.deepEqual(texts({}), []);
+	assert.equal(store.entries('999', { limit: 10 }).length, 1);
+	store.forgetGuild('999');
+	store.setKeepDays('999', 30);
+	assert.deepEqual(store.entries('999', { limit: 10 }), []);
+	store.close();
+});
+
+test('the bot keeps what it posts, with names, and says where it is and what it sees', async () => {
+	const { store, write, remove, flush, packet } = open();
+	assert.deepEqual(store.guilds(), [GUILD]);
+	assert.deepEqual(store.sees(), { content: true, members: true });
+	remove(write('not kept'));
+	await flush();
+	store.setKeepDays(GUILD, 7);
+	remove(write(`see <#${LOG}> or <@&${ROLE}>`));
+	await flush();
+	const entries = store.entries(GUILD, { limit: 10 });
+	assert.equal(entries.length, 1);
+	assert.match(entries[0].text, /see <#200> or <@&300>/);
+	assert.deepEqual(entries[0].names, { [ANN]: 'Ann', [CHAT]: 'chat', [LOG]: 'log', [ROLE]: 'Helpers' });
+	packet('GUILD_DELETE', { id: GUILD });
+	await flush();
+	assert.deepEqual([store.guilds(), store.keepDays(GUILD)], [[], 0]);
 });
 
 test('a log channel that is gone is forgotten', async () => {

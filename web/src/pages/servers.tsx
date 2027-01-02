@@ -17,7 +17,10 @@ export function Servers({ me }: { me: Me }) {
 							<li key={guild.id}>
 								<Link to={`/servers/${guild.id}`} className="group flex items-center gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10 transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring">
 									<GuildIcon guild={guild} size="lg" />
-									<span className="min-w-0 flex-1 truncate font-medium">{guild.name}</span>
+									<span className="min-w-0 flex-1">
+										<span className="block truncate font-medium">{guild.name}</span>
+										{!guild.stats && <span className="block text-xs text-muted-foreground">统计没有开启，用 /stats-admin on 开启</span>}
+									</span>
 									<ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
 								</Link>
 							</li>
@@ -26,7 +29,7 @@ export function Servers({ me }: { me: Me }) {
 				)
 				: (
 					<Notice icon={<ServerOff />} title="还没有可以看的服务器">
-						这里只列出你有「管理服务器」权限、而且开启了统计的服务器。在服务器里用 <code className="rounded bg-muted px-1 py-0.5">/stats-admin on</code> 开启。
+						这里只列出你有「管理服务器」权限、而且 bot 也在里面的服务器。
 					</Notice>
 				)}
 		</main>

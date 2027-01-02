@@ -1,0 +1,24 @@
+import { useMe } from '@/lib/api';
+
+// The log shows when something happened in the bot's own time zone, like the statistics.
+export function useClock() {
+	const timeZone = useMe().data?.timeZone ?? undefined;
+	const format = (options: Intl.DateTimeFormatOptions) => {
+		const formatter = new Intl.DateTimeFormat('zh-Hans', { timeZone, ...options });
+		return (at: number) => formatter.format(at);
+	};
+	return {
+		day: format({ year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }),
+		time: format({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
+		moment: format({ year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+	};
+}
+
+const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [['year', 365 * 86400], ['month', 30 * 86400], ['day', 86400], ['hour', 3600], ['minute', 60]];
+const relative = new Intl.RelativeTimeFormat('zh-Hans');
+
+export function formatAgo(at: number) {
+	const seconds = (at - Date.now()) / 1000;
+	const [unit, size] = UNITS.find(([, length]) => Math.abs(seconds) >= length) ?? ['second', 1];
+	return relative.format(Math.round(seconds / size), unit);
+}

@@ -44,6 +44,7 @@ const DELETION_MS = 60 * 60 * 1000;
 const CLAIM_MS = 10 * 1000;
 // An edit is only recognised by its time when the bot did not see the message before.
 const FRESH_EDIT_MS = 10 * 1000;
+const PRUNE_MS = 60 * 60 * 1000;
 const QUOTE = 3600;
 const QUOTE_EDIT = 1800;
 
@@ -109,7 +110,24 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 
 	function post(guildId: string, category: Category, card: Card) {
 		const channelId = store.channelFor(guildId, category);
-		if (channelId) sender.push(channelId, card);
+		if (!channelId) return;
+		sender.push(channelId, card);
+		if (!store.keepDays(guildId)) return;
+		const { title = '', color = COLORS.other, description = '' } = card.embed;
+		store.record(guildId, { category, title, color, text: description, names: namesIn(description, guildId), file: card.file?.text });
+	}
+
+	// What the mentions in a card are called: Discord shows that itself, the web page can't.
+	function namesIn(text: string, guildId: string) {
+		const guild = client.guilds.cache.get(guildId);
+		const names: Record<string, string> = {};
+		for (const [, kind, id] of text.matchAll(/<(@&|@|#)(\d+)>/g)) {
+			const name = kind === '#' ? client.channels.cache.get(id) as Json
+				: kind === '@&' ? guild?.roles.cache.get(id)
+					: guild?.members.cache.get(id) ?? client.users.cache.get(id);
+			if (name) names[id] = name.displayName ?? name.name;
+		}
+		return names;
 	}
 
 	// A thread follows its channel, and a channel its category.
@@ -343,6 +361,13 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 		// An outage also fires GuildDelete.
 		if (guild.available) store.forgetGuild(guild.id);
 	}));
+
+	client.on(Events.GuildCreate, guarded((guild: Guild) => store.addGuild(guild.id)));
+	store.setGuilds([...client.guilds.cache.keys()]);
+	store.setSees(content, seesMembers(client));
+	const prune = guarded(() => store.prune());
+	prune();
+	setInterval(prune, PRUNE_MS).unref();
 
 	async function flush() {
 		await Promise.all(pending);
