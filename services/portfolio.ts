@@ -11,6 +11,7 @@ const EXCHANGE_MAP: Record<string, { envPrefix: string; inverseBalanceParams?: {
 };
 
 type Exchange = import('ccxt').Exchange;
+type PortfolioClient = { exchange: Exchange; prices: Map<string, number> };
 
 function configured(name: string) {
 	const { envPrefix } = EXCHANGE_MAP[name];
@@ -105,7 +106,7 @@ async function fetchUsdtToTwdRate() {
 
 const STABLE_COINS = new Set(['USDT', 'USDC', 'BUSD', 'TUSD', 'FDUSD', 'DAI']);
 
-async function estimateAssetValue(exchange: Exchange, asset: string, amount: number) {
+async function estimateAssetValue({ exchange, prices }: PortfolioClient, asset: string, amount: number) {
 	if (STABLE_COINS.has(asset)) {
 		return amount;
 	}
@@ -120,10 +121,15 @@ async function estimateAssetValue(exchange: Exchange, asset: string, amount: num
 	];
 
 	for (const symbol of candidates) {
+		// Retry earlier candidates even when a fallback symbol already has a quote.
+		const cached = prices.get(symbol);
+		if (cached !== undefined) return amount * cached;
+
 		try {
 			const ticker = await exchange.fetchTicker(symbol);
 			const price = safeNumber(ticker?.last ?? ticker?.close ?? ticker?.bid ?? ticker?.ask);
 			if (price > 0) {
+				prices.set(symbol, price);
 				return amount * price;
 			}
 		}
@@ -135,8 +141,8 @@ async function estimateAssetValue(exchange: Exchange, asset: string, amount: num
 	return 0;
 }
 
-async function fetchSpotPortfolio(exchangeName: string, client: Exchange) {
-	const balance = await client.fetchBalance();
+async function fetchSpotPortfolio(exchangeName: string, client: PortfolioClient) {
+	const balance = await client.exchange.fetchBalance();
 	const allAssets = balance?.total ?? {};
 	const holdings = [];
 	let totalValue = 0;
@@ -168,8 +174,8 @@ async function fetchSpotPortfolio(exchangeName: string, client: Exchange) {
 	};
 }
 
-async function fetchBybitFundingPortfolio(client: Exchange) {
-	const balance = await client.fetchBalance({ type: 'funding' });
+async function fetchBybitFundingPortfolio(client: PortfolioClient) {
+	const balance = await client.exchange.fetchBalance({ type: 'funding' });
 	const holdings = [];
 	let totalValue = 0;
 
@@ -198,8 +204,8 @@ async function fetchBybitFundingPortfolio(client: Exchange) {
 	};
 }
 
-async function fetchBinanceFundingPortfolio(client: Exchange) {
-	const balance = await client.fetchBalance({ type: 'funding' });
+async function fetchBinanceFundingPortfolio(client: PortfolioClient) {
+	const balance = await client.exchange.fetchBalance({ type: 'funding' });
 	const holdings = [];
 	let totalValue = 0;
 
@@ -267,14 +273,14 @@ async function fetchPionexPortfolio() {
 	};
 }
 
-async function fetchInverseContractWalletEquity(exchangeName: string, client: Exchange) {
+async function fetchInverseContractWalletEquity(exchangeName: string, client: PortfolioClient) {
 	const normalizedName = String(exchangeName).toLowerCase();
 	const balanceParams = EXCHANGE_MAP[normalizedName]?.inverseBalanceParams;
 	if (!balanceParams) {
 		throw new Error(`Inverse-contract wallet balance is not configured for ${normalizedName}`);
 	}
 
-	const wallet = await client.fetchBalance(balanceParams);
+	const wallet = await client.exchange.fetchBalance(balanceParams);
 
 	const holdings = [];
 	let totalValue = 0;
@@ -307,14 +313,14 @@ async function fetchInverseContractWalletEquity(exchangeName: string, client: Ex
 	};
 }
 
-async function fetchBybitEarnPortfolio(client: Exchange, failures: string[]) {
+async function fetchBybitEarnPortfolio(client: PortfolioClient, failures: string[]) {
 	const categories = ['FlexibleSaving', 'OnChain'];
 	const unavailable: string[] = [];
 	const holdings = [];
 	let totalValue = 0;
 	for (const category of categories) {
 		try {
-			const response = await client.privateGetV5EarnPosition({ category });
+			const response = await client.exchange.privateGetV5EarnPosition({ category });
 			for (const position of response?.result?.list ?? []) {
 				const amount = safeNumber(position?.amount);
 				if (amount <= 0) continue;
@@ -352,7 +358,7 @@ async function fetchBybitEarnPortfolio(client: Exchange, failures: string[]) {
 	};
 }
 
-async function fetchBinanceEarnPortfolio(client: Exchange) {
+async function fetchBinanceEarnPortfolio(client: PortfolioClient) {
 	const holdings = [];
 	let totalValue = 0;
 	const earnTypes = [
@@ -364,7 +370,7 @@ async function fetchBinanceEarnPortfolio(client: Exchange) {
 		let current = 1;
 		const pageSize = 100;
 		while (true) {
-			const response = await client[earnType.method]({ current, size: pageSize });
+			const response = await client.exchange[earnType.method]({ current, size: pageSize });
 			const positions = response?.rows ?? [];
 			for (const position of positions) {
 				const amount = safeNumber(position?.totalAmount);
@@ -492,12 +498,12 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 
 	for (const target of targets) {
 		// Share only within this snapshot. A failed load must not poison the next account.
-		let client: Exchange | undefined;
+		let client: PortfolioClient | undefined;
 		const getClient = async () => {
 			if (!client) {
 				const next = makeExchangeClient(target);
 				await next.loadMarkets();
-				client = next;
+				client = { exchange: next, prices: new Map() };
 			}
 			return client;
 		};
@@ -514,7 +520,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 			}
 
 			try {
-				const futuresPortfolio = await fetchFuturesPortfolio(target, await getClient());
+				const futuresPortfolio = await fetchFuturesPortfolio(target, (await getClient()).exchange);
 				results.push(futuresPortfolio);
 				futuresTotal += futuresPortfolio.total;
 				futuresUsdtTotal += futuresPortfolio.usdtTotal;
