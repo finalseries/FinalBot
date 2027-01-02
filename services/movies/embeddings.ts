@@ -21,10 +21,24 @@ const MAX_OVERVIEW_LENGTH = 1200;
 
 const cache: { items: Record<string, { hash: string; vector: number[] }> } = { items: {} };
 const cacheKey = (key: string) => MODEL + ':' + DIMENSIONS + ':' + key;
+const inFlight = new Map<string, Promise<void>>();
+
+function validVector(vector: number[]) {
+	return Array.isArray(vector) && vector.length === DIMENSIONS && vector.every(Number.isFinite) && vector.some(Boolean);
+}
+
 async function loadCache(keys: string[]) {
 	const missing = keys.filter((key: string) => !cache.items[key]);
 	const saved = await readCache('embeddings', missing.map(cacheKey));
-	for (const key of missing) if (saved[cacheKey(key)]) cache.items[key] = saved[cacheKey(key)];
+	for (const key of missing) {
+		// A slow read must not replace a newer vector. Only an absent key is a billable miss.
+		if (cache.items[key] || !Object.hasOwn(saved, cacheKey(key))) continue;
+		const entry = saved[cacheKey(key)];
+		if (typeof entry?.hash !== 'string' || !/^[a-f0-9]{16}$/.test(entry.hash) || !validVector(entry.vector)) {
+			throw new Error('Invalid cached movie embedding');
+		}
+		cache.items[key] = entry;
+	}
 }
 
 // The text a vector is made from, from English TMDB details (the most complete language, and the
@@ -85,29 +99,45 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 	}
 }
 
-// Only new or changed texts are sent.
-async function embed(items: EmbeddingItem[]) {
-	const pending = items.filter((item) => cache.items[item.key]?.hash !== hashText(item.text));
+async function writeBatch(batch: EmbeddingItem[]) {
+	const vectors = await requestEmbeddings(batch.map((item) => item.text));
+	if (vectors.length !== batch.length || !vectors.every(validVector)) throw new Error('Invalid movie embedding response');
+	batch.forEach((item, index) => {
+		// 4 decimals keep the file small without changing similarities in any meaningful way.
+		cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
+	});
+	await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
+}
+
+async function embed(items: EmbeddingItem[], refresh: boolean) {
+	// Recheck after another caller finishes. Failed work may still need this caller's
+	// vector, and only a candidate can supersede an existing history vector.
+	while (items.some(({ key }) => inFlight.has(key))) {
+		await Promise.allSettled(items.map(({ key }) => inFlight.get(key)));
+	}
+	const pending = items.filter(({ key, text }) => !cache.items[key] || (refresh && cache.items[key].hash !== hashText(text)));
 	let batch: EmbeddingItem[] = [];
 	let batchTokens = 0;
-	const flush = async () => {
+	let work = Promise.resolve();
+	// Reserve all keys before yielding, but release each batch as soon as its own write finishes.
+	const enqueue = () => {
 		if (!batch.length) return;
-		const vectors = await requestEmbeddings(batch.map((item) => item.text));
-		batch.forEach((item, index) => {
-			// 4 decimals keep the file small without changing similarities in any meaningful way.
-			cache.items[item.key] = { hash: hashText(item.text), vector: vectors[index].map((value) => Math.round(value * 1e4) / 1e4) };
+		const current = batch;
+		work = work.then(() => writeBatch(current)).finally(() => {
+			for (const { key } of current) inFlight.delete(key);
 		});
-		await writeCache('embeddings', Object.fromEntries(batch.map((item) => [cacheKey(item.key), cache.items[item.key]])));
+		for (const { key } of current) inFlight.set(key, work);
 		batch = [];
 		batchTokens = 0;
 	};
 	for (const item of pending) {
 		const tokens = estimateTokens(item.text);
-		if (batch.length && (batchTokens + tokens > MAX_BATCH_TOKENS || batch.length >= MAX_BATCH_ITEMS)) await flush();
+		if (batchTokens + tokens > MAX_BATCH_TOKENS || batch.length >= MAX_BATCH_ITEMS) enqueue();
 		batch.push(item);
 		batchTokens += tokens;
 	}
-	await flush();
+	enqueue();
+	await work;
 	if (pending.length) console.log(`[movie] Embedded ${pending.length} title(s) with ${MODEL}`);
 }
 

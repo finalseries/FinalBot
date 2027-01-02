@@ -41,9 +41,10 @@ async function textsFor(refs: TitleRef[]) {
 // History vectors are made once and reused (old titles' text doesn't change); candidates are
 // re-checked every run, so an upcoming movie's vector improves as TMDB fills in its details.
 async function loadVectors(refs: TitleRef[], refresh: boolean): Promise<Map<string, number[]>> {
-	await loadCache(refs.map((ref) => keyOf(ref.type, ref.id)));
-	const missing = refresh ? refs : refs.filter((ref) => !cachedVector(keyOf(ref.type, ref.id)));
-	if (missing.length) await embed(await textsFor(missing));
+	const titles = new Map(refs.map((ref) => [keyOf(ref.type, ref.id), ref]));
+	await loadCache([...titles.keys()]);
+	const missing = [...titles].filter(([key]) => refresh || !cachedVector(key)).map(([, ref]) => ref);
+	if (missing.length) await embed(await textsFor(missing), refresh);
 	return new Map(refs.map((ref): [string, number[] | null] => [keyOf(ref.type, ref.id), cachedVector(keyOf(ref.type, ref.id))]).filter((pair): pair is [string, number[]] => Boolean(pair[1])));
 }
 
