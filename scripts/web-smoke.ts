@@ -64,7 +64,8 @@ async function connect(profile: string, problems: string[]) {
 		waiting.set(++last, resolve);
 		socket.send(JSON.stringify({ id: last, method, params }));
 	});
-	const run = async (expression: string) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.value;
+	// Nothing comes back from a page that is just loading again.
+	const run = async (expression: string) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }))?.result?.value;
 	const close = async () => {
 		if (chrome.exitCode !== null || chrome.signalCode !== null) return;
 		const gone = new Promise((resolve) => chrome.once('exit', resolve));
