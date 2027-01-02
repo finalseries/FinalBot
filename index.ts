@@ -113,14 +113,33 @@ async function reportDependenciesToAdmin() {
 }
 
 async function syncGuildsToAdmin() {
-	const guilds = client.guilds.cache.filter((guild) => guild.available);
-	const synced = await syncGroups('discord', guilds.map(toAdminGroup));
-	if (synced) console.log(`Synced ${synced.length} servers to the admin.`);
+	try {
+		const guilds = client.guilds.cache.filter((guild) => guild.available);
+		const synced = await syncGroups('discord', guilds.map(toAdminGroup));
+		if (synced) console.log(`Synced ${synced.length} servers to the admin.`);
+	}
+	catch (error) {
+		console.warn('Guild sync to the admin failed:', error);
+	}
+}
+
+async function startAdminTasks(readyClient: import('discord.js').Client<true>) {
+	await syncGuildsToAdmin();
+	if (isShuttingDown()) return;
+	setInterval(syncGuildsToAdmin, ADMIN_SYNC_INTERVAL_MS).unref();
+	if (portfolioEnabled()) {
+		reportPortfolioToAdmin();
+		setInterval(reportPortfolioToAdmin, ADMIN_PORTFOLIO_INTERVAL_MS).unref();
+	}
+	reportDependenciesToAdmin();
+	setInterval(reportDependenciesToAdmin, ADMIN_DEPENDENCY_INTERVAL_MS).unref();
+	startDotaNotifications(readyClient);
 }
 
 // The distinction between `client: Client<boolean>` and `readyClient: Client<true>` is important for TypeScript developers.
 // It makes some properties non-nullable.
 client.once(Events.ClientReady, async (readyClient) => {
+	if (isShuttingDown()) return;
 	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
 	syncCommands({ rest: readyClient.rest, clientId: readyClient.application.id, guildId: process.env.GUILD_ID || undefined, commands });
 	for (const line of describeFeatures()) console.log(line);
@@ -128,15 +147,8 @@ client.once(Events.ClientReady, async (readyClient) => {
 		console.log(`Media link auto-parse: ${client.autoParseChannels.size} subscribed channel(s).`);
 	}
 	if (adminApiEnabled) {
-		await syncGuildsToAdmin();
-		setInterval(syncGuildsToAdmin, ADMIN_SYNC_INTERVAL_MS).unref();
-		if (portfolioEnabled()) {
-			reportPortfolioToAdmin();
-			setInterval(reportPortfolioToAdmin, ADMIN_PORTFOLIO_INTERVAL_MS).unref();
-		}
-		reportDependenciesToAdmin();
-		setInterval(reportDependenciesToAdmin, ADMIN_DEPENDENCY_INTERVAL_MS).unref();
-		startDotaNotifications(readyClient);
+		// Install plugin listeners and the movie schedule while the initial sync is in flight.
+		startAdminTasks(readyClient).catch((error) => console.warn('Could not start admin tasks:', error));
 	}
 
 	if (moviesEnabled) {
