@@ -117,6 +117,54 @@ test('the rate limit is per person and slides', async () => {
 	assert.match(interaction.sent[0][1], /3 秒/);
 });
 
+// Compare every wait time with the original full sweep, including after clock changes.
+function compareRateLimiter(limit, windowMs) {
+	let time;
+	const take = createRateLimiter({ limit, windowMs, now: () => time });
+	const uses = new Map();
+	return (id, t) => {
+		time = t;
+		for (const [user, times] of uses) {
+			if (times.at(-1) <= t - windowMs) uses.delete(user);
+		}
+		const recent = (uses.get(id) ?? []).filter((at) => at > t - windowMs);
+		const wait = recent.length >= limit ? recent[0] + windowMs - t : 0;
+		if (!wait) uses.set(id, [...recent, t]);
+		assert.equal(take(id), wait, `${id} at ${t}`);
+	};
+}
+
+test('bursts, repeated denials, exact expiry and idle cleanup match a full sweep', () => {
+	const check = compareRateLimiter(5, 10000);
+	for (const time of [0, 0, 1, 2, 3, 4, 9999, 10000, 10000, 10000, 10001]) {
+		for (let i = 0; i < 250; i++) check(String(i), time);
+	}
+	check('other', 50000);
+	for (let i = 0; i < 6; i++) check('0', 9999);
+});
+
+test('clock rollback does not undo cleanup triggered by a denied command', () => {
+	const check = compareRateLimiter(1, 100);
+	check('start', 0);
+	check('a', 50);
+	check('b', 100);
+	check('b', 150);
+	check('a', 140);
+	check('b', 140);
+});
+
+test('out-of-order uses expire by last acceptance and keep insertion order for waits', () => {
+	const check = compareRateLimiter(2, 100);
+	check('a', 90);
+	check('a', 10);
+	check('a', 20);
+	check('other', 5);
+	check('other', 100);
+	check('a', 110);
+	check('a', 110);
+	check('a', 109);
+});
+
 test('stale guild commands are refused outside the configured guild, including autocomplete', async () => {
 	for (const guildId of ['home', undefined]) {
 		const { handle, commands, ran } = setup({ guildId });
