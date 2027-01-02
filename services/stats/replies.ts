@@ -106,6 +106,9 @@ async function replyServer(interaction: GuildInteraction, days: number) {
 	if (members.onlineAverage !== null) {
 		embed.addFields({ name: '在线', value: `平均 ${formatCount(members.onlineAverage)}\n最多 ${formatCount(members.onlinePeak)}`, inline: true });
 	}
+	if (members.idleAverage !== null && members.dndAverage !== null) {
+		embed.addFields({ name: '状态', value: `平均闲置 ${formatCount(members.idleAverage)}\n平均勿扰 ${formatCount(members.dndAverage)}`, inline: true });
+	}
 	if (members.joins !== null || members.leaves !== null) {
 		embed.addFields({ name: '进出', value: `加入 ${formatCount(members.joins ?? 0)}\n离开 ${formatCount(members.leaves ?? 0)}`, inline: true });
 	}

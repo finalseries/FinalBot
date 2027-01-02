@@ -50,7 +50,7 @@ ID 都是文字（数字太长，不能当数字存）。时间长度都是秒�
 | `/` | 版本、时区、可读的服务器数量 | |
 | `/guilds` | 可读的服务器：名称、图标、人数、从什么时候开始统计 | `viewer` |
 | `/guilds/{guild}` | 单一服务器，内容同上 | `viewer` |
-| `/guilds/{guild}/overview` | 讯息数、语音秒数、活跃人数、跟上一段时间比较、每天的数字、成员数 | `days` `user` `channel` `viewer` |
+| `/guilds/{guild}/overview` | 讯息数、语音秒数、活跃人数、跟上一段时间比较、每天的数字、成员数、平均和最高在线、平均闲置和勿扰（没有开 Presence Intent 时是 `null`） | `days` `user` `channel` `viewer` |
 | `/guilds/{guild}/heatmap` | 星期（星期一开始）× 24 小时的讯息和语音 | `days` `viewer` |
 | `/guilds/{guild}/top/{kind}` | 排行。`kind`：`message_users`、`voice_users`、`message_channels`、`voice_channels`、`activities`（游戏） | `days` `limit` `user` `channel` `viewer` |
 | `/guilds/{guild}/settings` | 用指令设定的内容：不计入的频道、计数频道、活跃身分组、自动解析的频道、动态语音入口 | `viewer` |

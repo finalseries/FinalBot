@@ -364,12 +364,15 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		const scope = 'FROM member WHERE guild_id = ? AND hour >= ? AND hour < ?';
 		const size = (order: string) => one(`SELECT members ${scope} AND members IS NOT NULL ORDER BY hour ${order} LIMIT 1`, guildId, start, end)?.members ?? null;
 		const last = size('DESC');
-		const { online, peak, joins, leaves } = one(`SELECT avg(online) AS online, max(online) AS peak, sum(joins) AS joins, sum(leaves) AS leaves ${scope}`, guildId, start, end);
+		const { online, peak, idle, dnd, joins, leaves } = one(`SELECT avg(online) AS online, max(online) AS peak, avg(idle) AS idle, avg(dnd) AS dnd, sum(joins) AS joins, sum(leaves) AS leaves ${scope}`, guildId, start, end);
+		const rounded = (value: number | null) => (value === null ? null : Math.round(value));
 		return {
 			count: last,
 			change: last === null ? null : last - size('ASC'),
-			onlineAverage: online === null ? null : Math.round(online),
+			onlineAverage: rounded(online),
 			onlinePeak: peak,
+			idleAverage: rounded(idle),
+			dndAverage: rounded(dnd),
 			joins,
 			leaves,
 		};

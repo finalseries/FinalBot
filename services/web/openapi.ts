@@ -27,7 +27,7 @@ const schemas = {
 		previous: object(TOTALS, { description: 'The same number of days just before.' }),
 		daily: DAILY,
 		ranks: { oneOf: [RANKS, { type: 'null' }], description: 'Only with ?user=.' },
-		members: object({ count: maybe(count), change: maybe(count), onlineAverage: maybe(count), onlinePeak: maybe(count), joins: maybe(count), leaves: maybe(count) }),
+		members: object({ count: maybe(count), change: maybe(count), onlineAverage: maybe(count), onlinePeak: maybe(count), idleAverage: maybe(count), dndAverage: maybe(count), joins: maybe(count), leaves: maybe(count) }),
 	}),
 	Heatmap: object({ messages: list(list(count)), voiceSeconds: list(list(count)) }, { description: 'Seven rows, Monday first, of 24 hours.' }),
 	TopRow: { type: 'object', properties: { id: maybe(id), name: maybe(text), avatarUrl: maybe(text), public: { type: 'boolean' }, value: { type: 'integer', description: 'Messages, or seconds.' } }, required: ['id', 'name', 'value'] },

@@ -17,9 +17,9 @@ export function Change({ now, before, days }: { now: number; before: number; day
 	);
 }
 
-export function StatTile({ label, value, children }: { label: string; value: string | undefined; children?: React.ReactNode }) {
+export function StatTile({ label, value, className, children }: { label: string; value: string | undefined; className?: string; children?: React.ReactNode }) {
 	return (
-		<Card size="sm">
+		<Card size="sm" className={className}>
 			<CardContent className="flex flex-col gap-1">
 				<div className="text-sm text-muted-foreground">{label}</div>
 				{value === undefined ? <Skeleton className="my-1 h-7 w-24" /> : <div className="text-2xl font-semibold tracking-tight">{value}</div>}

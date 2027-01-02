@@ -8,6 +8,7 @@ const { createWebApp }: import('../services/web/app.ts').Api = require('../servi
 const HOURS = 90 * 24;
 const PEOPLE = ['小鱼', 'Kira', '阿明', 'moonlight', '一个名字特别特别长长长长长长长长长长长长长长长的人', 'Tofu', '老王', 'rin', 'Peko', '橘子', 'zero', '阿花'];
 const CHANNELS = ['一般聊天', '游戏', '贴图', '动漫', '工作人员', 'bot-指令'];
+const GAMES = ['Minecraft', 'Dota 2', 'VALORANT', 'Stardew Valley', '原神', 'Chess', 'Terraria', 'Factorio'];
 const HOUR_MS = 60 * 60 * 1000;
 const guild = (digit: number, name: string, seesAll = true) => ({ id: `10000000000000000${digit}`, name, icon: null, seesAll });
 const GUILDS = [guild(1, '周末开黑俱乐部', false), guild(2, 'Anime Corner'), guild(3, '刚开启统计的服务器')];
@@ -38,8 +39,8 @@ function createSample() {
 		store.add({
 			messages,
 			voice,
-			activities: [],
-			members: [{ guildId, hour: now - HOURS, members: 398, online: 60 }, { guildId, hour: now, members: 412, online: 71, joins: 15, leaves: 6 }],
+			activities: GAMES.map((name, i) => ({ guildId, hour: now, name, seconds: Math.round(200_000 / (i + 1)) })),
+			members: [{ guildId, hour: now - HOURS, members: 398, online: 60, idle: 12, dnd: 7 }, { guildId, hour: now, members: 412, online: 71, idle: 15, dnd: 8, joins: 15, leaves: 6 }],
 			users: PEOPLE.map((name, i) => ({ guildId, userId: `u${i}`, name, avatarUrl: null })),
 			channels: CHANNELS.map((name, i) => ({ guildId, channelId: `c${i}`, name, public: name !== '工作人员' })),
 		});

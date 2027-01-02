@@ -28,7 +28,8 @@ export interface Overview {
 	activeUsers: number;
 	previous: { messages: number; voiceSeconds: number };
 	daily: { date: string; messages: number; voiceSeconds: number }[];
-	members: { count: number | null; change: number | null; onlineAverage: number | null; onlinePeak: number | null; joins: number | null; leaves: number | null };
+	// null: not measured.
+	members: Record<'count' | 'change' | 'onlineAverage' | 'onlinePeak' | 'idleAverage' | 'dndAverage' | 'joins' | 'leaves', number | null>;
 }
 
 export interface Heatmap {

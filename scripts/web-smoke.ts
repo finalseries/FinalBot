@@ -22,7 +22,7 @@ const [BUSY, , EMPTY] = GUILDS.map(({ id }) => `/servers/${id}`);
 // What must be on the page before it counts as loaded.
 const PAGES = [
 	{ name: 'servers', url: '/', text: '选择服务器' },
-	{ name: 'overview', url: BUSY, text: 'moonlight' },
+	{ name: 'overview', url: BUSY, text: 'moonlight', also: ['最多 71', 'Stardew Valley'] },
 	{ name: 'messages', url: `${BUSY}/messages?days=30`, text: 'moonlight' },
 	{ name: 'voice', url: `${BUSY}/voice`, text: 'moonlight' },
 	{ name: 'api', url: `${BUSY}/api`, text: '还没有密钥' },
@@ -129,8 +129,9 @@ async function main() {
 			await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: screen === 'phone' });
 			await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: screen === 'phone' ? 'dark' : 'light' }] });
 			const titles = new Set<string>();
-			for (const { name, url, text } of PAGES) {
+			for (const { name, url, text, also = [] } of PAGES) {
 				await send('Page.navigate', { url: base + url });
+				for (const one of also) await until(one);
 				const { title, wide, nameless } = await until(text);
 				if (wide > 0) problems.push(`${wide} px wider than the screen`);
 				if (nameless.length) problems.push(`no name: ${nameless.join(' ')}`);

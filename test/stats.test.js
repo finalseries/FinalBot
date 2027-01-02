@@ -224,6 +224,11 @@ test('the server overview shows the totals and a chart', async () => {
 	const embed = payload.embeds[0].toJSON();
 	const fields = Object.fromEntries(embed.fields.map(({ name, value }) => [name, value]));
 	assert.deepEqual(fields, { 讯息: '120 则', 语音: '1.5 小时', 活跃的人: '3 人', 成员: '50 人（−2）', 在线: '平均 15\n最多 20' });
+	// Without the Presence intent nothing is measured, so nothing is said about it.
+	add({ members: [{ guildId: G, hour: now(), idle: 3, dnd: 0 }] });
+	const measured = fakeInteraction(fakeGuild(), { sub: 'server' });
+	await replies.executeStats(measured);
+	assert.equal(measured.sent.at(-1)[1].embeds[0].toJSON().fields.find(({ name }) => name === '状态').value, '平均闲置 3\n平均勿扰 0');
 	assert.match(embed.footer.text, /台北标准时间/);
 	assert.equal(payload.files.length, 1);
 	assert.deepEqual(payload.allowedMentions, { parse: [] });

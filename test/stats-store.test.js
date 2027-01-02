@@ -153,10 +153,10 @@ test('a user rank compares only people in the requested channel', (t) => {
 test('member readings keep the last size of the hour and add up who came and went', (t) => {
 	const { store, add } = open(t);
 	const at = { guildId: G, hour: hour() };
-	add({ members: [{ guildId: G, hour: hour(3), members: 10, online: 2 }] });
-	add({ members: [{ ...at, members: 11, online: 4, joins: 1 }] });
+	add({ members: [{ guildId: G, hour: hour(3), members: 10, online: 2, idle: 1, dnd: 0 }] });
+	add({ members: [{ ...at, members: 11, online: 4, idle: 4, dnd: 2, joins: 1 }] });
 	add({ members: [{ ...at, joins: 2 }] });
-	assert.deepEqual(store.overview(G, 7).members, { count: 11, change: 1, onlineAverage: 3, onlinePeak: 4, joins: 3, leaves: null });
+	assert.deepEqual(store.overview(G, 7).members, { count: 11, change: 1, onlineAverage: 3, onlinePeak: 4, idleAverage: 3, dndAverage: 1, joins: 3, leaves: null });
 });
 
 test('private people stay in the totals only', (t) => {
