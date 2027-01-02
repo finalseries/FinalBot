@@ -85,7 +85,10 @@ function createServerLog({ store, directory, timeZone }: { store: LogStore; dire
 		}
 		else if (ignore !== undefined) {
 			if (typeof ignore !== 'string' || typeof on !== 'boolean' || (on && !chosen)) throw badRequest();
-			if (on && store.ignored(guild.id).length >= MAX_IGNORED) throw new Refused(409, 'tooMany');
+			const ignored = store.ignored(guild.id);
+			// Nothing to do. What is taken off the list must have been on it: the name goes into the log.
+			if (ignored.includes(ignore) === on) return;
+			if (on && ignored.length >= MAX_IGNORED) throw new Refused(409, 'tooMany');
 			store.setIgnored(guild.id, ignore, on);
 			row = [on ? '不再记录' : '重新记录', `<#${ignore}>`];
 		}

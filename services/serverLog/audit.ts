@@ -166,7 +166,8 @@ function extraRows(entry: Entry, guild: Guild): [string, string | false][] {
 	const extra = entry.extra as Json;
 	if (!extra) return [];
 	if (isOverwrite(entry)) {
-		// A member; or only the id and the type of one discord.js doesn't know.
+		// A GuildMember from the guild's cache; or only the id and the type when it isn't there. Never a User
+		// (discord.js, GuildAuditLogsEntry.js).
 		const isMember = Number(extra.type) === 1 || Boolean(extra.user);
 		return [['权限给谁', isMember ? person(extra.id, extra.user ?? guild.client.users.cache.get(extra.id)) : role(extra, !guild.roles.cache.has(extra.id))]];
 	}

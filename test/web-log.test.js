@@ -114,6 +114,13 @@ test('a manager changes where things are logged, only to a channel they see and 
 	store.setIgnored(GUILD, '1', true);
 	assert.equal((await change(MANAGER, { ignore: '1', on: false })).status, 200);
 	assert.deepEqual(store.ignored(GUILD), [VOICE]);
+	// What was never on it changes nothing and leaves no entry, whatever it says.
+	const entries = () => store.entries(GUILD, { limit: 50 }).length;
+	const before = entries();
+	assert.ok(before > 0);
+	assert.equal((await change(MANAGER, { ignore: '0>\n**Made up**', on: false })).status, 200);
+	assert.equal((await change(MANAGER, { ignore: VOICE, on: true })).status, 200);
+	assert.equal(entries(), before);
 });
 
 test('changes only from this page, signed in, where the bot is', async (t) => {
