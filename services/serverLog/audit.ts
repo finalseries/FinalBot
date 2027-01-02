@@ -1,6 +1,6 @@
 import type { Json } from '../types.ts';
 const { AuditLogEvent: Event, PermissionsBitField, escapeMarkdown }: typeof import('discord.js') = require('discord.js');
-const { COLORS, MAX_DESCRIPTION, clip, lines, person, place, when }: import('./text.ts').Api = require('./text.ts');
+const { COLORS, MAX_DESCRIPTION, clip, lines, person, place, role, when }: import('./text.ts').Api = require('./text.ts');
 import type { Card } from './sender.ts';
 import type { Category } from './store.ts';
 
@@ -8,6 +8,7 @@ import type { Category } from './store.ts';
 // gateway events don't.
 
 type Entry = import('discord.js').GuildAuditLogsEntry;
+type Guild = import('discord.js').Guild;
 type Change = { key: string; old?: Json; new?: Json };
 
 const ACTIONS: Record<number, [Category, string, keyof typeof COLORS]> = {
@@ -125,7 +126,7 @@ function permissionRows(changes: Change[]): [string, string][] {
 	});
 }
 
-function changeRows(entry: Entry): [string, string][] {
+function changeRows(entry: Entry, guild: Guild): [string, string][] {
 	const updates = entry.actionType === 'Update';
 	const rows = (entry.changes as Change[])
 		// What something was made with is mostly defaults: only the settings that have a name are worth a line.
@@ -138,11 +139,11 @@ function changeRows(entry: Entry): [string, string][] {
 			return [label, show(change.key, change.new ?? change.old)];
 		});
 	const roles = (key: string) => (entry.changes as Change[]).filter((change) => change.key === key)
-		.flatMap((change) => change.new ?? []).map(({ id, name }: Json) => `<@&${id}>（${escapeMarkdown(name)}）`).join(' ');
+		.flatMap((change) => change.new ?? []).map((one: Json) => role(one, !guild.roles.cache.has(one.id))).join(' ');
 	return [['加上', roles('$add')], ['拿掉', roles('$remove')], ...rows, ...permissionRows(entry.changes as Change[])];
 }
 
-function describeTarget({ action, targetType, targetId, target, changes }: Entry) {
+function describeTarget({ action, actionType, targetType, targetId, target, changes }: Entry, guild: Guild) {
 	const thing = target as Json;
 	const named = (changes as Change[]).find(({ key }) => key === 'name');
 	const name = thing?.name ?? named?.new ?? named?.old;
@@ -152,23 +153,23 @@ function describeTarget({ action, targetType, targetId, target, changes }: Entry
 	const isPerson = targetType === 'User' || targetType === 'Message' || action === Event.AutoModerationQuarantineUser;
 	if (isPerson) return person(targetId, thing);
 	const isPlace = targetType === 'Channel' || targetType === 'Thread' || action === Event.VoiceChannelStatusCreate || action === Event.VoiceChannelStatusDelete;
-	if (isPlace) return place({ id: targetId, name });
-	if (targetType === 'Role') return `<@&${targetId}>${name ? `（${escapeMarkdown(name)}）` : ''}`;
+	if (isPlace) return place({ id: targetId, name }, actionType === 'Delete' || !guild.channels.cache.has(targetId));
+	if (targetType === 'Role') return role({ id: targetId, name }, actionType === 'Delete' || !guild.roles.cache.has(targetId));
 	return name ? escapeMarkdown(name) : targetId;
 }
 
 // What only some actions come with.
-function extraRows(entry: Entry, guildId: string): [string, string | false][] {
+function extraRows(entry: Entry, guild: Guild): [string, string | false][] {
 	const extra = entry.extra as Json;
 	if (!extra) return [];
 	const overwrite = [Event.ChannelOverwriteCreate, Event.ChannelOverwriteUpdate, Event.ChannelOverwriteDelete].includes(entry.action as number);
 	if (overwrite) {
 		const isMember = Number(extra.type) === 1 || Boolean(extra.user);
-		return [['权限给谁', isMember ? person(extra.id, extra.user) : `<@&${extra.id}>${extra.name ? `（${escapeMarkdown(extra.name)}）` : ''}`]];
+		return [['权限给谁', isMember ? person(extra.id, extra.user) : role(extra, !guild.roles.cache.has(extra.id))]];
 	}
 	return [
 		['频道', Boolean(extra.channel?.id) && place(extra.channel)],
-		['讯息', Boolean(extra.messageId) && `https://discord.com/channels/${guildId}/${extra.channel.id}/${extra.messageId}`],
+		['讯息', Boolean(extra.messageId) && `https://discord.com/channels/${guild.id}/${extra.channel.id}/${extra.messageId}`],
 		['人数', entry.targetType === 'User' && Boolean(extra.removed ?? extra.count) && String(extra.removed ?? extra.count)],
 		['几天没上线', Boolean(extra.days) && String(extra.days)],
 		['规则', Boolean(extra.autoModerationRuleName) && escapeMarkdown(extra.autoModerationRuleName)],
@@ -185,7 +186,7 @@ function classify(entry: Entry): [Category, string, keyof typeof COLORS] {
 	return ACTIONS[entry.action as number] ?? ['server', `其他变更（${entry.action}）`, 'other'];
 }
 
-function auditCard(entry: Entry, guildId: string): { category: Category; card: Card } {
+function auditCard(entry: Entry, guild: Guild): { category: Category; card: Card } {
 	const [category, title, color] = classify(entry);
 	return {
 		category,
@@ -194,11 +195,11 @@ function auditCard(entry: Entry, guildId: string): { category: Category; card: C
 				title,
 				color: COLORS[color],
 				description: clip(lines([
-					['对象', describeTarget(entry)],
+					['对象', describeTarget(entry, guild)],
 					['操作者', entry.executorId && person(entry.executorId, entry.executor)],
-					...extraRows(entry, guildId),
+					...extraRows(entry, guild),
 					['理由', entry.reason && escapeMarkdown(entry.reason)],
-					...changeRows(entry),
+					...changeRows(entry, guild),
 				]), MAX_DESCRIPTION),
 				footer: entry.targetId ? { text: `ID ${entry.targetId}` } : undefined,
 				timestamp: entry.createdAt.toISOString(),

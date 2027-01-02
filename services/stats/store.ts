@@ -1,12 +1,12 @@
 import type { Json } from '../types.ts';
 const crypto: typeof import('node:crypto') = require('node:crypto');
-const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
-const { DatabaseSync }: typeof import('node:sqlite') = require('node:sqlite');
 const { DATA_DIR }: import('../env.ts').Api = require('../env.ts');
+const { openDatabase }: import('../sqlite.ts').Api = require('../sqlite.ts');
 const { VOICE, PRIVATE_USER }: import('./collector.ts').Api = require('./collector.ts');
 const { createCalendar, hourOf }: import('./time.ts').Api = require('./time.ts');
 import type { Batch } from './collector.ts';
+import type { Value } from '../sqlite.ts';
 
 // Where the statistics live: one SQLite file, data/stats.db, written by the bot and read by the bot and
 // the web page (web.ts). Counts only: no text, no message ids. What a server ignores (channels, muted or
@@ -17,8 +17,7 @@ const MAX_ROLES = 10;
 const MAX_API_KEYS = 5;
 const DAY_HOURS = 24;
 
-// Applied in order, each once; the file remembers how many it has had (user_version). Only ever add to
-// the end. Hours are counted since 1970, ids are text (too long for a number).
+// Only ever add to the end (sqlite.ts). Hours are counted since 1970, ids are text (too long for a number).
 const MIGRATIONS = [`
 	CREATE TABLE guild (
 		guild_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL, ignored_channels TEXT NOT NULL,
@@ -100,56 +99,13 @@ interface Scope {
 
 const TOP_KINDS = ['message_users', 'voice_users', 'message_channels', 'voice_channels', 'activities'] as const;
 type TopKind = typeof TOP_KINDS[number];
-type Value = string | number | null;
 
 // The server already has as many counters, roles or API keys as it may.
 class LimitError extends Error {}
 
 function createStore(file: string, { now = Date.now, timeZone }: { now?: () => number; timeZone?: string } = {}) {
-	if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
-	// The web page is another process: it waits for the bot's writes instead of failing.
-	const db = new DatabaseSync(file, { timeout: 5000 });
-	db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;');
+	const { all, one, run, together, close } = openDatabase(file, MIGRATIONS);
 	const calendar = createCalendar(timeZone);
-
-	const statements = new Map<string, import('node:sqlite').StatementSync>();
-	function prepared(sql: string) {
-		let statement = statements.get(sql);
-		if (!statement) statements.set(sql, statement = db.prepare(sql));
-		return statement;
-	}
-	const all = (sql: string, ...values: Value[]): Json[] => prepared(sql).all(...values);
-	const one = (sql: string, ...values: Value[]): Json => prepared(sql).get(...values);
-	const run = (sql: string, ...values: Value[]) => Number(prepared(sql).run(...values).changes);
-
-	// All of it or nothing.
-	function together<T>(work: () => T): T {
-		db.exec('BEGIN IMMEDIATE');
-		try {
-			const result = work();
-			db.exec('COMMIT');
-			return result;
-		}
-		catch (error) {
-			db.exec('ROLLBACK');
-			throw error;
-		}
-	}
-
-	// Read again inside: the bot and the web page may both be opening a new file.
-	const migrate = () => together(() => {
-		const { user_version: done } = db.prepare('PRAGMA user_version').get() as Json;
-		if (done > MIGRATIONS.length) throw new Error(`${file} was written by a newer version of the bot.`);
-		for (const migration of MIGRATIONS.slice(done)) db.exec(migration);
-		db.exec(`PRAGMA user_version = ${MIGRATIONS.length}`);
-	});
-	try {
-		migrate();
-	}
-	catch (error) {
-		db.close();
-		throw error;
-	}
 
 	// ── Settings ──
 
@@ -488,7 +444,7 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 		isEnabled, enabledGuilds, isPrivate, guildConfig, turnOn, turnOff, ignore, deleteGuild, setPrivate,
 		addCounter, removeCounter, setRole, removeRole,
 		add, overview, heatmap, top, roleChanges, saveGrants,
-		close: () => db.close(),
+		close,
 	};
 }
 

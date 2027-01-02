@@ -1,7 +1,8 @@
 import type { Json } from '../types.ts';
 const { AuditLogEvent, Events, GatewayIntentBits, Partials, RESTJSONErrorCodes, escapeMarkdown }: typeof import('discord.js') = require('discord.js');
 const { onShutdown }: import('../lifecycle.ts').Api = require('../lifecycle.ts');
-const { isHub }: import('../voiceHubs.ts').Api = require('../voiceHubs.ts');
+const { hubOfRoom, isHub }: import('../voiceHubs.ts').Api = require('../voiceHubs.ts');
+const { createCalendar, pickTimezone }: import('../stats/time.ts').Api = require('../stats/time.ts');
 const { auditCard }: import('./audit.ts').Api = require('./audit.ts');
 const { createSender }: import('./sender.ts').Api = require('./sender.ts');
 const { getStore }: import('./store.ts').Api = require('./store.ts');
@@ -70,6 +71,8 @@ const fileNames = (message: Message) =>
 	[...(message.attachments?.values() ?? []), ...(message.stickers?.values() ?? [])].map(({ name }) => name).filter(Boolean).join('、');
 
 const now = () => new Date().toISOString();
+// A room of /voice-hub is deleted as soon as it's empty.
+const placeOf = (channel: { id: string; name?: string | null }) => place(channel, hubOfRoom(channel.id) !== undefined);
 
 function startServerLog(client: import('discord.js').Client<true>, { store = getStore(), auditDelayMs = AUDIT_DELAY_MS, collectMs }: {
 	store?: LogStore;
@@ -78,6 +81,9 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 } = {}) {
 	const me = client.user.id;
 	const content = readsContent(client);
+	const timeZone = pickTimezone();
+	// Swedish writes a time as 2027-01-02 21:04:05.
+	const clock = new Intl.DateTimeFormat('sv-SE', { timeZone, dateStyle: 'short', timeStyle: 'medium' });
 
 	const sender = createSender({
 		collectMs,
@@ -105,7 +111,7 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 
 	// A thread follows its channel, and a channel its category.
 	function isIgnored(guildId: string, channel: Json) {
-		const { ignored } = store.guildLog(guildId);
+		const ignored = store.ignored(guildId);
 		for (let current = channel; current; current = current.parent) if (ignored.includes(current.id)) return true;
 		return false;
 	}
@@ -168,7 +174,7 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 			color: COLORS.removed,
 			description: clip(lines([
 				['作者', authorId && person(authorId, author)],
-				['频道', place(channel as Json)],
+				['频道', placeOf(channel as Json)],
 				['发送时间', when(message.createdTimestamp)],
 				['删除者', deletion?.executorId && person(deletion.executorId, client.users.cache.get(deletion.executorId))],
 				['附件', fileNames(message)],
@@ -186,16 +192,16 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 		if (deletion?.executorId === me) return;
 		const seen = [...messages.values()].filter((message) => !message.partial).sort((a, b) => a.createdTimestamp - b.createdTimestamp);
 		const transcript = seen.map((message) =>
-			`[${message.createdAt.toISOString()}] ${message.author!.username} (${message.author!.id})\n${[messageText(message), fileNames(message) && `[附件] ${fileNames(message)}`].filter(Boolean).join('\n') || '（没有文字）'}\n`).join('\n');
+			`[${clock.format(message.createdAt)}] ${message.author!.username} (${message.author!.id})\n${[messageText(message), fileNames(message) && `[附件] ${fileNames(message)}`].filter(Boolean).join('\n') || '（没有文字）'}\n`).join('\n');
 		post(guild.id, 'messages', {
 			embed: {
 				title: '批量删除讯息',
 				color: COLORS.removed,
 				description: lines([
-					['频道', place(channel)],
+					['频道', placeOf(channel)],
 					['数量', `${messages.size} 则${seen.length < messages.size ? `，其中 ${messages.size - seen.length} 则 bot 没见过，不知道原文` : ''}`],
 					['删除者', deletion?.executorId && person(deletion.executorId, client.users.cache.get(deletion.executorId))],
-					['原文', transcript && '见附件'],
+					['原文', transcript && `见附件（${createCalendar(timeZone).name}）`],
 				]),
 				timestamp: now(),
 			},
@@ -213,7 +219,7 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 			color: COLORS.changed,
 			description: lines([
 				['作者', person(author.id, author)],
-				['频道', place(after.channel as Json)],
+				['频道', placeOf(after.channel as Json)],
 				['讯息', after.url],
 				['改前', before.partial ? '（bot 没见过这则讯息，不知道原文）' : before.content ? `\n${quote(before.content, QUOTE_EDIT)}` : '（没有文字）'],
 				['改后', after.content ? `\n${quote(after.content, QUOTE_EDIT)}` : '（没有文字）'],
@@ -285,7 +291,7 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 			color,
 			description: lines([
 				['成员', person(after.id, after.member?.user)],
-				['频道', [from, to].filter((channel) => channel !== null).map(place).join(' → ')],
+				['频道', [from, to].filter((channel) => channel !== null).map(placeOf).join(' → ')],
 			]),
 			footer: { text: `ID ${after.id}` },
 			timestamp: now(),
@@ -298,7 +304,7 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 			return;
 		}
 		if (entry.executorId === me) return;
-		const { category, card } = auditCard(entry, guild.id);
+		const { category, card } = auditCard(entry, guild);
 		const inChannel = category === 'messages' || category === 'voice';
 		if (inChannel && isIgnored(guild.id, guild.channels.cache.get(entry.extra?.channel?.id ?? entry.targetId))) return;
 		post(guild.id, category, card);

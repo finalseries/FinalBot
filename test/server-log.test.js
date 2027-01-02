@@ -1,13 +1,15 @@
 // The server log (/logger). Discord's packets go through a real discord.js client that never connects;
 // what the bot would post is caught at the REST layer.
-const { test, beforeEach, afterEach } = require('node:test');
+const { after, test, beforeEach, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// Before env.ts reads it: the command opens the store of this process.
+process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'server-log-data-'));
 const { AuditLogEvent, ChannelType, Client, GatewayIntentBits, MessageFlags, PermissionFlagsBits, Status } = require('discord.js');
 const handlers = require('../node_modules/discord.js/src/client/websocket/handlers/index.js');
-const { createLogStore, ALL_CATEGORIES } = require('../services/serverLog/store.ts');
+const { createLogStore, getStore, ALL_CATEGORIES } = require('../services/serverLog/store.ts');
 const { createSender } = require('../services/serverLog/sender.ts');
 const { startServerLog, partials } = require('../services/serverLog/tracker.ts');
 const plugin = require('../plugins/logger.ts');
@@ -22,6 +24,11 @@ const allIntents = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, G
 // Snowflakes from now on, so times and order are real.
 let sequence = 0n;
 const snowflake = () => String(((BigInt(Date.now()) - 1420070400000n) << 22n) + sequence++);
+
+after(() => {
+	getStore().close();
+	fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
+});
 
 let dir, clients;
 beforeEach(() => {
@@ -62,7 +69,7 @@ function open({ intents = allIntents, on = ALL_CATEGORIES } = {}) {
 		assert.equal(route, `/guilds/${GUILD}/audit-logs`);
 		return { audit_log_entries: [...counts.values()], users: [], webhooks: [], integrations: [], threads: [], application_commands: [], auto_moderation_rules: [], guild_scheduled_events: [] };
 	};
-	const store = createLogStore({ dir });
+	const store = createLogStore(':memory:');
 	if (on.length) store.setChannel(GUILD, on, LOG);
 	const { flush } = startServerLog(client, { store, auditDelayMs: 20, collectMs: 5 });
 	const write = (content, { author = ANN, channel = CHAT, ...extra } = {}) => {
@@ -96,7 +103,7 @@ test('a deleted message is logged with its text, quoted so it cannot pass for th
 	const [card] = await bot.cards();
 	assert.equal(card.title, '删除讯息');
 	assert.match(card.description, /\*\*作者\*\*：<@500>（ann）/);
-	assert.match(card.description, /<#201>（chat）/);
+	assert.match(card.description, /频道\*\*：<#201>\n/);
 	assert.match(card.description, /cat\.png/);
 	assert.match(card.description, /\n> hello\n> \*\*删除者\*\*：<@1>$/);
 	assert.doesNotMatch(card.description, /^\*\*删除者/m);
@@ -157,9 +164,9 @@ test('a bulk deletion is one card with the messages in a file', async () => {
 	await bot.flush();
 	assert.equal(bot.posted.length, 1);
 	const [{ body, files }] = bot.posted;
-	assert.match(body.embeds[0].description, /3 则，其中 1 则/);
+	assert.match(body.embeds[0].description, /3 则，其中 1 则 bot 没见过.*\n.*\n\*\*原文\*\*：见附件（台北.*时间）/);
 	assert.match(body.embeds[0].description, /删除者\*\*：<@501>/);
-	assert.match(files[0].data.toString(), /ann \(500\)\nspam 1\n[^]*spam 2/);
+	assert.match(files[0].data.toString(), /^\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] ann \(500\)\nspam 1\n[^]*spam 2/);
 	assert.deepEqual(body.allowed_mentions, { parse: [] });
 });
 
@@ -196,7 +203,7 @@ test('voice: arriving, switching, leaving; muting is not a move', async () => {
 	voice(null);
 	const cards = await bot.cards();
 	assert.deepEqual(cards.map(({ title }) => title), ['进入语音频道', '切换语音频道', '离开语音频道']);
-	assert.match(cards[1].description, /<#210>（Lobby） → <#211>（Music）/);
+	assert.match(cards[1].description, /<#210> → <#211>$/);
 });
 
 test('the audit log: who did what to whom, and why', async () => {
@@ -210,11 +217,11 @@ test('the audit log: who did what to whom, and why', async () => {
 	assert.match(await describe(AuditLogEvent.MemberUpdate, { target_id: ANN, changes: [{ key: 'communication_disabled_until', new_value: '2027-01-01T00:00:00Z' }] }), /^禁言成员\n[^]*禁言到\*\*：无 → <t:1798761600:f>/);
 	assert.match(await describe(AuditLogEvent.MemberUpdate, { target_id: ANN, changes: [{ key: 'communication_disabled_until', old_value: '2027-01-01T00:00:00Z' }] }), /^解除禁言/);
 	assert.match(await describe(AuditLogEvent.MemberUpdate, { target_id: ANN, changes: [{ key: 'nick', old_value: 'A', new_value: 'B' }] }), /^成员资料变更\n[^]*昵称\*\*：A → B/);
-	assert.match(await describe(AuditLogEvent.MemberRoleUpdate, { target_id: ANN, changes: [{ key: '$add', new_value: [{ id: ROLE, name: 'Helpers' }] }] }), /加上\*\*：<@&300>（Helpers）/);
-	assert.match(await describe(AuditLogEvent.RoleUpdate, { target_id: ROLE, changes: [{ key: 'permissions', old_value: '2', new_value: '4' }] }), /<@&300>（Helpers）[^]*加上权限\*\*：BanMembers\n\*\*拿掉权限\*\*：KickMembers/);
+	assert.match(await describe(AuditLogEvent.MemberRoleUpdate, { target_id: ANN, changes: [{ key: '$add', new_value: [{ id: ROLE, name: 'Helpers' }] }] }), /加上\*\*：<@&300>$/);
+	assert.match(await describe(AuditLogEvent.RoleUpdate, { target_id: ROLE, changes: [{ key: 'permissions', old_value: '2', new_value: '4' }] }), /对象\*\*：<@&300>\n[^]*加上权限\*\*：BanMembers\n\*\*拿掉权限\*\*：KickMembers/);
 	assert.match(await describe(AuditLogEvent.ChannelDelete, { target_id: '999', changes: [{ key: 'name', old_value: 'gone' }, { key: 'type', old_value: 0 }] }), /^删除频道\n\*\*对象\*\*：<#999>（gone）[^]*类型\*\*：文字/);
-	assert.match(await describe(AuditLogEvent.ChannelOverwriteUpdate, { target_id: CHAT, options: { type: '0', id: ROLE, role_name: 'Helpers' }, changes: [{ key: 'deny', old_value: '0', new_value: '2048' }] }), /权限给谁\*\*：<@&300>（Helpers）[^]*改成禁止\*\*：SendMessages/);
-	assert.match(await describe(AuditLogEvent.MemberMove, { options: { channel_id: '211', count: '2' } }), /频道\*\*：<#211>（Music）\n\*\*人数\*\*：2/);
+	assert.match(await describe(AuditLogEvent.ChannelOverwriteUpdate, { target_id: CHAT, options: { type: '0', id: ROLE, role_name: 'Helpers' }, changes: [{ key: 'deny', old_value: '0', new_value: '2048' }] }), /权限给谁\*\*：<@&300>\n[^]*改成禁止\*\*：SendMessages/);
+	assert.match(await describe(AuditLogEvent.MemberMove, { options: { channel_id: '211', count: '2' } }), /频道\*\*：<#211>\n\*\*人数\*\*：2/);
 	assert.match(await describe(AuditLogEvent.InviteCreate, { changes: [{ key: 'code', new_value: 'abc' }, { key: 'max_age', new_value: 0 }] }), /对象\*\*：abc/);
 	assert.match(await describe(AuditLogEvent.MessagePin, { target_id: ANN, options: { channel_id: CHAT, message_id: '7' } }), /channels\/100\/201\/7/);
 	assert.match(await describe(AuditLogEvent.VoiceChannelStatusCreate, { target_id: '210', options: { status: 'x' } }), /<#210>/);
@@ -270,23 +277,22 @@ test('the sender keeps the order, splits at the limits and survives a failed pos
 	assert.equal(warnings.length, 2);
 });
 
-test('the settings survive a restart, and a broken file is not overwritten', () => {
-	const store = createLogStore({ dir });
+test('the settings survive a restart and are forgotten with their channel or server', () => {
+	const file = path.join(dir, 'server-log.db');
+	const store = createLogStore(file);
+	// The web page is another process on the same file.
+	const other = createLogStore(file);
 	store.setChannel(GUILD, ['messages', 'voice'], LOG);
 	store.setChannel(GUILD, ['voice'], null);
 	store.setIgnored(GUILD, CHAT, true);
-	const again = createLogStore({ dir });
-	assert.deepEqual(again.guildLog(GUILD), { channels: { messages: LOG }, ignored: [CHAT] });
-	again.forgetChannel(GUILD, LOG);
-	assert.equal(again.channelFor(GUILD, 'messages'), undefined);
-	again.forgetGuild(GUILD);
-	assert.deepEqual(createLogStore({ dir }).guildLog(GUILD), { channels: {}, ignored: [] });
-
-	const file = path.join(dir, 'server-log.json');
-	fs.writeFileSync(file, '{broken');
-	const broken = createLogStore({ dir, log: { warn: () => undefined } });
-	assert.throws(() => broken.setChannel(GUILD, ['voice'], LOG), /could not be read/);
-	assert.equal(fs.readFileSync(file, 'utf8'), '{broken');
+	store.setIgnored(GUILD, CHAT, true);
+	assert.deepEqual(other.guildLog(GUILD), { channels: { messages: LOG }, ignored: [CHAT] });
+	store.forgetChannel(GUILD, LOG);
+	assert.equal(other.channelFor(GUILD, 'messages'), undefined);
+	store.forgetGuild(GUILD);
+	store.close();
+	assert.deepEqual(other.guildLog(GUILD), { channels: {}, ignored: [] });
+	other.close();
 });
 
 test('a log channel that is gone is forgotten', async () => {
@@ -299,11 +305,8 @@ test('a log channel that is gone is forgotten', async () => {
 	assert.equal(bot.store.channelFor(GUILD, 'messages'), undefined);
 });
 
-test('/logger on refuses a channel it cannot post in, and warns about what it cannot see', async (t) => {
+test('/logger on refuses a channel it cannot post in, and warns about what it cannot see', async () => {
 	const bot = open({ intents: [GatewayIntentBits.Guilds], on: [] });
-	t.mock.method(fs, 'writeFileSync', () => undefined);
-	t.mock.method(fs, 'renameSync', () => undefined);
-	t.mock.method(fs, 'mkdirSync', () => undefined);
 	const guild = bot.client.guilds.cache.get(GUILD);
 	const run = async (subcommand, { group = null, channel = null, category = null } = {}) => {
 		let reply;
