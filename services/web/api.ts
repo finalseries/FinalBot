@@ -63,7 +63,7 @@ function numberFrom(value: unknown, fallback: number, max: number): number {
 
 function createApi({ keys, store, directory, dataDir, server = '', now = Date.now }: {
 	keys: string[];
-	store: Numbers;
+	store: Numbers & Pick<Store, 'isEnabled'>;
 	directory: Directory;
 	dataDir: string;
 	// The public address, for the description.
@@ -97,7 +97,10 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 		return next();
 	});
 
-	const guildsFor = (request: Json) => store.enabledGuilds().filter((id) => !request.only || id === request.only);
+	function guildsFor({ only }: Json): string[] {
+		if (!only) return store.enabledGuilds();
+		return store.isEnabled(only) ? [only] : [];
+	}
 
 	// What the bot keeps in a file of its own; the bot writes it, this only looks.
 	async function readData(name: string): Promise<Json> {
@@ -122,7 +125,7 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 	async function opened(request: Json) {
 		const id = idFrom(request.params.guild)!;
 		const viewer = idFrom(request.query.viewer);
-		if (!guildsFor(request).includes(id)) throw notFound();
+		if ((request.only && request.only !== id) || !store.isEnabled(id)) throw notFound();
 		const found = await open(request, id, viewer);
 		if (!found) throw notFound();
 		return { id, ...found };

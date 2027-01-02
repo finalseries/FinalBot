@@ -84,6 +84,7 @@ test('only a key opens the API', async (t) => {
 
 test('a server\'s own key opens that server only, until it is removed', async (t) => {
 	const { get, store } = await start(t, { keys: [] });
+	const list = t.mock.method(store, 'enabledGuilds');
 	const key = `fb_${'a'.repeat(43)}`;
 	store.addApiKey(GUILD, { key, name: 'site', createdBy: MANAGER });
 	assert.equal((await get('/', key)).body.guilds, 1);
@@ -98,8 +99,52 @@ test('a server\'s own key opens that server only, until it is removed', async (t
 	assert.equal((await get(`/guilds/${GUILD}/overview?viewer=${OWNER}&channel=${HIDDEN}`, key)).status, 404);
 	store.turnOff(GUILD);
 	assert.equal((await get(`/guilds/${GUILD}/overview`, key)).status, 404);
+	assert.equal((await get('/', key)).body.guilds, 0);
+	assert.deepEqual((await get('/guilds', key)).body, []);
+	assert.deepEqual((await get(`/users/${MEMBER}`, key)).body.guilds, []);
+	store.turnOn(GUILD);
+	assert.equal((await get(`/guilds/${GUILD}/overview`, key)).body.messages, 10);
+	assert.equal(list.mock.callCount(), 0);
 	store.removeApiKey(GUILD, 'site');
 	assert.equal((await get('/', key)).status, 401);
+});
+
+test('single-server routes check only the requested server and give both keys the same public data', async (t) => {
+	const { get, store, asked } = await start(t);
+	const key = 's'.repeat(32);
+	store.addApiKey(GUILD, { key, name: 'site', createdBy: MANAGER });
+	const list = t.mock.method(store, 'enabledGuilds');
+	const enabled = t.mock.method(store, 'isEnabled');
+	assert.equal((await get(`/guilds/${OTHER}?viewer=bad`, key)).status, 400);
+	assert.equal((await get(`/guilds/${OTHER}`, key)).status, 404);
+	assert.equal(enabled.mock.callCount(), 0);
+	assert.equal((await get(`/guilds/${OFF}`)).status, 404);
+	assert.deepEqual(asked, []);
+
+	const paths = ['', '/overview', '/heatmap', '/top/message_channels', '/settings'];
+	for (const suffix of paths) {
+		const url = `/guilds/${GUILD}${suffix}`;
+		const operator = await get(url);
+		const scoped = await get(url, key);
+		assert.equal(operator.status, 200, url);
+		assert.deepEqual([scoped.status, scoped.body], [operator.status, operator.body], url);
+	}
+	assert.deepEqual(enabled.mock.calls.map((call) => call.arguments[0]), [OFF, ...Array(paths.length * 2).fill(GUILD)]);
+	assert.equal(list.mock.callCount(), 0);
+});
+
+test('a slow directory can share an administrator lookup without sharing channel access between keys', async (t) => {
+	const { get, store, asked } = await start(t, { discord: async (route) => {
+		await new Promise((resolve) => setImmediate(resolve));
+		return route.endsWith(ADMIN) ? { roles: MEMBERS[ADMIN] } : guild(GUILD, 'First');
+	} });
+	const key = 's'.repeat(32);
+	store.addApiKey(GUILD, { key, name: 'site', createdBy: MANAGER });
+	const url = `/guilds/${GUILD}/overview?viewer=${ADMIN}&channel=${HIDDEN}`;
+	const [operator, scoped] = await Promise.all([get(url), get(url, key)]);
+	assert.equal(operator.body.messages, 3);
+	assert.deepEqual([scoped.status, scoped.body], [404, { error: 'notFound' }]);
+	assert.deepEqual(asked, [`/guilds/${GUILD}`, `/guilds/${GUILD}/members/${ADMIN}`]);
 });
 
 test('a key that asks too often waits; others and the next minute are not affected', async (t) => {
