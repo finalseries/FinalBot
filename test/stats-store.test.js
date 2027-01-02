@@ -74,6 +74,50 @@ test('days with 23 and 25 hours are whole days', () => {
 	}
 });
 
+test('channel totals and rankings agree across sparse and busy periods over both London clock changes', (t) => {
+	for (const [midnight, hours] of [['2026-03-29T00:00Z', 23], ['2026-10-24T23:00Z', 25]]) {
+		const start = hourOf(Date.parse(midnight));
+		const { store, add } = open(t, { timeZone: 'Europe/London', now: () => (start + hours) * 3600000 });
+		const scope = { channelId: TEXT };
+		const row = (offset, userId = ANN, channelId = TEXT) => ({ guildId: G, hour: start + offset, channelId, userId });
+		// Both preceding days have 24 hours. Compare through the midnight hour of the second day.
+		const rows = [row(-49), row(-48), row(-24), row(-23), row(-1), row(0), row(hours - 1, BOB), row(hours), row(hours + 1)];
+		add({
+			messages: rows.map((at) => ({ ...at, count: 1 })),
+			voice: [...rows.map((at) => ({ ...at, seconds: 10, state: 0 })), { ...row(0), seconds: 100, state: VOICE.muted }],
+		});
+		store.setPrivate(BOB, true);
+		store.ignore(G, { voice: VOICE.muted, channels: [LOUNGE] });
+		const read = () => [
+			store.overview(G, 2, scope),
+			store.top(G, 'message_users', 2, 5, scope),
+			store.top(G, 'voice_users', 2, 5, scope),
+		];
+		const sparse = read();
+		// Other channels make both periods dense without changing this channel's results.
+		const other = [-48, 0].flatMap((offset) => Array.from({ length: 250 }, (_, i) => row(offset, i ? 'other' : ANN, `other-${i}`)));
+		add({
+			messages: other.map((at) => ({ ...at, count: 1 })),
+			voice: other.map((at) => ({ ...at, seconds: 1, state: 0 })),
+		});
+		const busy = read();
+		assert.deepEqual(busy, sparse);
+		const [result, talkers, speakers] = busy;
+		assert.deepEqual(result.daily.map(({ messages, voiceSeconds }) => [messages, voiceSeconds]), [[2, 20], [1, 10]]);
+		assert.deepEqual(result.previous, { messages: 2, voiceSeconds: 20 });
+		assert.equal(result.activeUsers, 1);
+		assert.deepEqual(talkers, [{ id: ANN, name: null, avatarUrl: null, value: 2 }]);
+		assert.deepEqual(speakers, [{ id: ANN, name: null, avatarUrl: null, value: 20 }]);
+		const person = store.overview(G, 2, { ...scope, userId: ANN });
+		assert.deepEqual([person.messages, person.voiceSeconds], [2, 20]);
+		assert.deepEqual(person.ranks, { messages: 1, voice: 1 });
+		store.ignore(G, { channels: [TEXT] });
+		const [ignored, messages, voiceUsers] = read();
+		assert.deepEqual([ignored.messages, ignored.voiceSeconds, messages, voiceUsers], [0, 0, [], []]);
+		assert.deepEqual(ignored.previous, { messages: 0, voiceSeconds: 0 });
+	}
+});
+
 test('previous totals use the first and last local hours on both clock changes', (t) => {
 	const { store, add, clock } = open(t, { timeZone: 'Europe/London' });
 	for (const [today, start, end] of [
