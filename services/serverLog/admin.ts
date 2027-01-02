@@ -1,6 +1,6 @@
 const { ChannelType, MessageFlags, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
 const { missingToPost }: import('./permissions.ts').Api = require('./permissions.ts');
-const { ALL_CATEGORIES, CATEGORIES, getStore }: import('./store.ts').Api = require('./store.ts');
+const { ALL_CATEGORIES, CATEGORIES, getStore, keepPhrase }: import('./store.ts').Api = require('./store.ts');
 const { readsContent, seesMembers }: import('./tracker.ts').Api = require('./tracker.ts');
 import type { Category } from './store.ts';
 
@@ -17,6 +17,10 @@ function gaps({ client, guild }: GuildInteraction) {
 	].filter((gap) => gap !== false);
 }
 
+// The web page's settings; only there when whoever runs the bot set the page up.
+const site = process.env.WEB_PUBLIC_URL?.replace(/\/+$/, '');
+const page = (guildId: string) => `<${site}/servers/${guildId}/log/settings>`;
+
 function chosen(interaction: GuildInteraction) {
 	const category = interaction.options.getString('category') as Category | null;
 	return category ? [category] : ALL_CATEGORIES;
@@ -32,8 +36,11 @@ function turnOn(interaction: GuildInteraction) {
 	if (missing.length) return `没有开启：bot 在 <#${channel.id}> 缺少权限：${missing.join('、')}。`;
 	const categories = chosen(interaction);
 	getStore().setChannel(guild.id, categories, channel.id);
+	const keepDays = getStore().keepDays(guild.id);
 	return [
 		`已开启，${names(categories)}的日志会发到 <#${channel.id}>。`,
+		// It includes what people deleted: say so.
+		...(site && keepDays ? [`记录（包括被删讯息的原文）会${keepPhrase(keepDays)}，拥有者和管理员可以在网页搜索或改保存时间：${page(guild.id)}`] : []),
 		...(channel.permissionsFor(guild.roles.everyone).has(PermissionFlagsBits.ViewChannel)
 			? ['⚠️ 所有人都看得到这个频道。日志里会有被删的讯息，包括非公开频道的，建议改成只有管理员看得到，或用 `/logger ignore add` 排除频道。']
 			: []),
@@ -54,13 +61,11 @@ function setIgnored(interaction: GuildInteraction, ignore: boolean) {
 }
 
 function describe(interaction: GuildInteraction) {
-	const site = process.env.WEB_PUBLIC_URL?.replace(/\/+$/, '');
 	const { channels, ignored, keepDays } = getStore().guildLog(interaction.guildId);
 	return [
 		...ALL_CATEGORIES.map((category) => `**${CATEGORIES[category]}**：${channels[category] ? `<#${channels[category]}>` : '没有开启'}`),
 		`**不记录的频道**：${ignored.map((id) => `<#${id}>`).join(' ') || '没有'}`,
-		...(keepDays ? [`**网页上的记录**：保存 ${keepDays} 天`] : []),
-		...(site ? [`在网页设定：<${site}/servers/${interaction.guildId}/log/settings>`] : []),
+		...(site ? [`**网页上的记录**：${keepPhrase(keepDays)}`, `在网页设定：${page(interaction.guildId)}`] : []),
 		...gaps(interaction),
 	].join('\n');
 }

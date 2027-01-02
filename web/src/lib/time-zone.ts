@@ -1,13 +1,17 @@
 import { useMe } from '@/lib/api';
 
 function createClock(timeZone?: string) {
+	// 2027-01-02, what a date field and the server understand.
+	const date = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
 	const format = (options: Intl.DateTimeFormatOptions) => {
 		const formatter = new Intl.DateTimeFormat('zh-Hans', { timeZone, ...options });
 		return (at: number) => formatter.format(at);
 	};
 	return {
-		day: format({ year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' }),
-		time: format({ hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
+		date: (at: number) => date.format(at),
+		day: format({ month: 'long', day: 'numeric', weekday: 'short' }),
+		time: format({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+		exact: format({ year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }),
 		moment: format({ year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
 	};
 }

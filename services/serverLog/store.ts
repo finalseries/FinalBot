@@ -4,8 +4,8 @@ const { escapeMarkdown }: typeof import('discord.js') = require('discord.js');
 const { openDatabase }: import('../sqlite.ts').Api = require('../sqlite.ts');
 
 // Which servers log what, and where: data/server-log.db. A channel per category, and the channels that are
-// left out. What gets logged is posted to Discord; only a server that asks for it also has it kept here, for
-// the web page, and only for so many days. The bot and the web page both read and write this file.
+// left out. What gets logged is posted to Discord and kept here for the web page, for as long as the server
+// wants. The bot and the web page both read and write this file.
 
 const CATEGORIES = { messages: '讯息', members: '成员', moderation: '管理', voice: '语音', server: '服务器' } as const;
 type Category = keyof typeof CATEGORIES;
@@ -31,13 +31,16 @@ const MIGRATIONS = [`
 `];
 const CHANNEL_TABLES = ['route', 'ignored'];
 const GUILD_TABLES = [...CHANNEL_TABLES, 'guild', 'keep', 'entry'];
-const KEEP_DAYS = [7, 30, 90];
+// How long entries stay, unless a server chooses otherwise: days, FOREVER, or 0 for not at all.
+const FOREVER = -1;
+const KEEP_DAYS = [7, 30, 90, 365, FOREVER];
+const DEFAULT_KEEP = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 interface GuildLog {
 	channels: Partial<Record<Category, string>>;
 	ignored: string[];
-	// 0: nothing is kept.
+	// 0: nothing is kept; FOREVER.
 	keepDays: number;
 }
 
@@ -69,11 +72,18 @@ function createLogStore(file: string, { now = Date.now }: { now?: () => number }
 	// What is deleted here is somebody's deleted message: overwrite it in the file as well.
 	one('PRAGMA secure_delete = ON');
 
-	const keepDays = (guildId: string): number => one('SELECT days FROM keep WHERE guild_id = ?', guildId)?.days ?? 0;
+	const keepDays = (guildId: string): number => one('SELECT days FROM keep WHERE guild_id = ?', guildId)?.days ?? DEFAULT_KEEP;
 	// Older ones don't count any more, whether or not the bot cleaned up already.
-	const oldest = (guildId: string) => now() - keepDays(guildId) * DAY_MS;
-	// Everything past its days, or of a server that no longer keeps any.
-	const prune = () => run('DELETE FROM entry WHERE NOT EXISTS (SELECT 1 FROM keep WHERE keep.guild_id = entry.guild_id AND entry.at >= ? - keep.days * ?)', now(), DAY_MS);
+	function oldest(guildId: string) {
+		const days = keepDays(guildId);
+		if (days === FOREVER) return 0;
+		return days ? now() - days * DAY_MS : Number.MAX_SAFE_INTEGER;
+	}
+	function prune() {
+		let gone = 0;
+		for (const { guild_id: guildId } of all('SELECT DISTINCT guild_id FROM entry')) gone += run('DELETE FROM entry WHERE guild_id = ? AND at < ?', guildId, oldest(guildId));
+		return gone;
+	}
 
 	const ignored = (guildId: string): string[] => all('SELECT channel_id FROM ignored WHERE guild_id = ?', guildId).map((row) => row.channel_id);
 
@@ -137,8 +147,7 @@ function createLogStore(file: string, { now = Date.now }: { now?: () => number }
 		keepDays,
 		// 0 stops, and deletes what there is.
 		setKeepDays(guildId: string, days: number) {
-			if (days) run('INSERT OR REPLACE INTO keep VALUES (?, ?)', guildId, days);
-			else run('DELETE FROM keep WHERE guild_id = ?', guildId);
+			run('INSERT OR REPLACE INTO keep VALUES (?, ?)', guildId, days);
 			prune();
 		},
 		prune,
@@ -169,7 +178,11 @@ let store: LogStore | undefined;
 // Opened when first used, so loading the commands touches no files.
 const getStore = () => (store ??= createLogStore(path.join(DATA_DIR, 'server-log.db')));
 
-const api = { ALL_CATEGORIES, CATEGORIES, KEEP_DAYS, createLogStore, getStore };
+// 90 天, 永久; and as a sentence: 保存 90 天, 永久保存, 不保存.
+const keepName = (days: number) => (days === FOREVER ? '永久' : days === 365 ? '1 年' : `${days} 天`);
+const keepPhrase = (days: number) => (days === FOREVER ? '永久保存' : days ? `保存 ${keepName(days)}` : '不保存');
+
+const api = { ALL_CATEGORIES, CATEGORIES, DEFAULT_KEEP, FOREVER, KEEP_DAYS, keepName, keepPhrase, createLogStore, getStore };
 module.exports = api;
 export type Api = typeof api;
 export type { Category, Entry, LogStore };

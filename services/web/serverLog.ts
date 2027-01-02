@@ -1,7 +1,7 @@
 import type { Json } from '../types.ts';
 const { PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
 const { allows, missingToPost }: import('../serverLog/permissions.ts').Api = require('../serverLog/permissions.ts');
-const { ALL_CATEGORIES, CATEGORIES, KEEP_DAYS }: import('../serverLog/store.ts').Api = require('../serverLog/store.ts');
+const { ALL_CATEGORIES, CATEGORIES, DEFAULT_KEEP, KEEP_DAYS, keepName, keepPhrase }: import('../serverLog/store.ts').Api = require('../serverLog/store.ts');
 const { COLORS, lines, person }: import('../serverLog/text.ts').Api = require('../serverLog/text.ts');
 const { startOfDay }: import('../stats/time.ts').Api = require('../stats/time.ts');
 import type { Category, LogStore } from '../serverLog/store.ts';
@@ -48,7 +48,8 @@ function createServerLog({ store, directory, timeZone }: { store: LogStore; dire
 			categories: ALL_CATEGORIES.map((id) => ({ id, name: CATEGORIES[id], channel: routes[id] ? name(routes[id]) : null })),
 			ignored: ignored.map(name),
 			keepDays,
-			keepChoices: KEEP_DAYS,
+			keepChoices: KEEP_DAYS.map((days) => ({ days, name: keepName(days) })),
+			keepDefault: DEFAULT_KEEP,
 			isAdmin: guild.seesAll,
 			channels: [...visible.values()].map(({ id, name: called, type, parentId, public: isPublic, bot: may }: ChannelAccess) => ({
 				id,
@@ -92,7 +93,7 @@ function createServerLog({ store, directory, timeZone }: { store: LogStore; dire
 			if (!guild.seesAll) throw adminsOnly();
 			if (keepDays !== 0 && !KEEP_DAYS.includes(keepDays)) throw badRequest();
 			store.setKeepDays(guild.id, keepDays);
-			row = ['网页上的记录', keepDays ? `保存 ${keepDays} 天` : '不保存'];
+			row = ['网页上的记录', keepPhrase(keepDays)];
 		}
 		console.log(`[web] ${user.id} changed the server log of ${guild.id}: ${row.join(' ')}`);
 		// Somebody who turns the log off shouldn't be able to do so unseen.

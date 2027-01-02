@@ -93,7 +93,7 @@ test('a manager changes where things are logged, only to a channel they see and 
 	assert.equal((await change(MANAGER, { categories: ['messages', 'voice'], channelId: CHAT })).status, 200);
 	assert.equal((await change(MANAGER, { categories: ['voice'], channelId: null })).status, 200);
 	assert.equal((await change(MANAGER, { ignore: VOICE, on: true })).status, 200);
-	assert.deepEqual(store.guildLog(GUILD), { channels: { messages: CHAT }, ignored: [VOICE], keepDays: 0 });
+	assert.deepEqual(store.guildLog(GUILD), { channels: { messages: CHAT }, ignored: [VOICE], keepDays: 90 });
 	for (const [body, status, error] of [
 		[{ categories: ['messages'], channelId: LOG }, 400, 'badRequest'],
 		[{ categories: ['messages'], channelId: VOICE }, 400, 'badRequest'],
@@ -109,7 +109,7 @@ test('a manager changes where things are logged, only to a channel they see and 
 		[{ keepDays: 30 }, 403, 'adminsOnly'],
 		[{}, 403, 'adminsOnly'],
 	]) assert.deepEqual(await change(MANAGER, body), { status, body: { error } }, JSON.stringify(body));
-	assert.deepEqual(store.guildLog(GUILD), { channels: { messages: CHAT }, ignored: [VOICE], keepDays: 0 });
+	assert.deepEqual(store.guildLog(GUILD), { channels: { messages: CHAT }, ignored: [VOICE], keepDays: 90 });
 	// A channel that is gone can still be taken off the list.
 	store.setIgnored(GUILD, '1', true);
 	assert.equal((await change(MANAGER, { ignore: '1', on: false })).status, 200);

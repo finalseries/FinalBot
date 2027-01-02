@@ -1,25 +1,19 @@
-import { TriangleAlert, X } from 'lucide-react';
+import { Archive, CircleMinus, CirclePlus, Clock, Layers, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
+import { Group, IconTile, Row } from '@/components/group-list';
 import { Failed } from '@/components/states';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { NativeSelect } from '@/components/ui/native-select';
+import { Confirm } from '@/components/ui/confirm';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Switch } from '@/components/ui/switch';
 import { ApiError, type LogCategory, type LogChannel, type LogSettings as Settings, useChangeLog, useLogSettings } from '@/lib/api';
+import { CATEGORIES } from '@/lib/log';
 import { useGuild } from '@/pages/server';
 
-const ABOUT: Record<LogCategory, string> = {
-	messages: '删除、编辑、批量删除、置顶',
-	members: '加入、离开、改名、昵称和身分组变更',
-	moderation: '踢出、封禁、禁言、移动语音、AutoMod',
-	voice: '进入、离开、切换语音频道',
-	server: '频道、身分组、权限、邀请、表情等设置变更',
-};
-const GAPS: Record<Settings['gaps'][number], string> = {
-	auditLog: 'bot 没有「查看审核日志」权限：管理、服务器变更、昵称和身分组变更都记不到，也不知道讯息是谁删的。在 Discord 的身分组设置里给 bot 这个权限。',
-	content: '这个 bot 没有开启读取讯息内容：看得到讯息被删，看不到原文，也不记编辑。要由架设 bot 的人开启。',
-	members: '这个 bot 没有开启成员事件：不记加入、离开和改名。要由架设 bot 的人开启。',
+const GAPS: Record<Settings['gaps'][number], [string, string]> = {
+	auditLog: ['bot 看不到审核日志', '管理、服务器变更、昵称和身分组变更都记不到，也不知道讯息是谁删的。在 Discord 给 bot 的身分组「查看审核日志」权限。'],
+	content: ['读不到讯息内容', '看得到讯息被删，看不到原文，也不记编辑。要由架设 bot 的人开启。'],
+	members: ['收不到成员事件', '不记加入、离开和改名。要由架设 bot 的人开启。'],
 };
 const PROBLEMS: Record<string, string> = {
 	missingPermissions: 'bot 在那个频道缺少权限，先到 Discord 的频道设置里补上。',
@@ -29,167 +23,169 @@ const PROBLEMS: Record<string, string> = {
 	signedOut: '登录过期了，请重新登录。',
 	notFound: '你现在没有这个服务器的「管理服务器」权限，或 bot 已经不在里面。',
 };
+const OFF = 'off';
 const MIXED = 'mixed';
-const unseen = '看不到的频道';
+const FOREVER = -1;
+const UNSEEN = '看不到的频道';
+const MARKS: Record<LogChannel['kind'], string> = { text: '#', voice: '语音：', category: '整个分类：', forum: '论坛：' };
+const labelOf = ({ kind, name }: LogChannel) => MARKS[kind] + name;
 
 function Problem({ error }: { error: unknown }) {
 	if (!error) return null;
-	return <p role="alert" className="text-xs text-destructive">{(error instanceof ApiError && PROBLEMS[error.code]) || '没有成功，过一会儿再试。'}</p>;
+	return <p role="alert" className="text-destructive">{(error instanceof ApiError && PROBLEMS[error.code]) || '没有成功，过一会儿再试。'}</p>;
 }
 
 // Channels under the name of their category, in Discord's order.
-function ChannelOptions({ channels, label }: { channels: LogChannel[]; label: (channel: LogChannel) => string }) {
+function byParent(channels: LogChannel[]) {
 	const groups = new Map<string | null, LogChannel[]>();
 	for (const channel of channels) groups.set(channel.parent, [...groups.get(channel.parent) ?? [], channel]);
-	return [...groups].map(([parent, members]) => {
-		const options = members.map((channel) => <option key={channel.id} value={channel.id} disabled={Boolean(channel.missing?.length)}>{label(channel)}</option>);
-		return parent === null ? options : <optgroup key={parent} label={parent}>{options}</optgroup>;
-	});
+	return [...groups].map(([name, members]) => ({
+		name,
+		options: members.map((channel) => ({
+			value: channel.id,
+			label: labelOf(channel),
+			note: channel.missing?.length ? `bot 缺少：${channel.missing.join('、')}` : undefined,
+			disabled: Boolean(channel.missing?.length),
+		})),
+	}));
 }
 
-// One line: what is logged, and the channel it goes to. Saves when chosen.
-function Destination({ guildId, categories, name, about, settings }: { guildId: string; categories: LogCategory[]; name: string; about: string; settings: Settings }) {
-	const save = useChangeLog(guildId);
-	const now = settings.categories.filter((category) => categories.includes(category.id)).map(({ channel }) => channel);
-	const same = now.every((channel) => channel?.id === now[0]?.id);
-	const value = same ? now[0]?.id ?? '' : MIXED;
-	const pending = save.isPending && save.variables && 'channelId' in save.variables ? save.variables.channelId ?? '' : null;
-	const channels = settings.channels.filter((channel) => channel.missing);
-	const chosen = channels.find((channel) => channel.id === value);
-	const id = `log-${categories.join('-')}`;
+type Save = ReturnType<typeof useChangeLog>;
+
+// The pop-up button of one row: the channel these categories go to. Saves when chosen.
+function Destination({ save, name, categories, settings }: { save: Save; name: string; categories: LogCategory[]; settings: Settings }) {
+	const now = settings.categories.filter(({ id }) => categories.includes(id)).map(({ channel }) => channel);
+	const waiting = save.isPending && 'categories' in save.variables && categories.every((one) => 'categories' in save.variables && save.variables.categories.includes(one)) ? save.variables.channelId ?? OFF : null;
+	const value = waiting ?? (now.every((channel) => channel?.id === now[0]?.id) ? now[0]?.id ?? OFF : MIXED);
+	const channels = settings.channels.filter(({ missing }) => missing);
+	const chosen = channels.find(({ id }) => id === value);
 	return (
-		<div className="grid items-center gap-x-4 gap-y-1.5 py-3 sm:grid-cols-[1fr_16rem]">
-			<div>
-				<label htmlFor={id} className="text-sm font-medium">{name}</label>
-				<p className="text-xs text-muted-foreground">{about}</p>
-			</div>
-			<NativeSelect id={id} value={pending ?? value} disabled={save.isPending} onChange={(event) => save.mutate({ categories, channelId: event.target.value || null })}>
-				<option value="">不记录</option>
-				{value === MIXED && <option value={MIXED} disabled>各类不同</option>}
-				{value && value !== MIXED && !chosen && <option value={value}>{unseen}</option>}
-				<ChannelOptions channels={channels} label={(channel) => `# ${channel.name}${channel.missing?.length ? `（bot 缺少：${channel.missing.join('、')}）` : ''}`} />
-			</NativeSelect>
-			<div className="sm:col-span-2 empty:hidden">
-				{Boolean(chosen?.missing?.length) && <p className="text-xs text-destructive">现在发不出去，bot 在 #{chosen!.name} 缺少：{chosen!.missing!.join('、')}。</p>}
-				<Problem error={save.error} />
-			</div>
-		</div>
+		<Select
+			plain
+			label={`${name}发到哪里`}
+			value={value}
+			shown={value === OFF ? '不记录' : value === MIXED ? '各不相同' : chosen ? labelOf(chosen) : UNSEEN}
+			groups={[{ options: [{ value: OFF, label: '不记录' }] }, ...byParent(channels)]}
+			disabled={save.isPending}
+			onChange={(next) => save.mutate({ categories, channelId: next === OFF ? null : next })}
+			className="max-w-[55%]"
+		/>
 	);
 }
 
 function Destinations({ guildId, settings }: { guildId: string; settings: Settings }) {
-	const open = settings.channels.filter((channel) => channel.public && settings.categories.some(({ channel: used }) => used?.id === channel.id));
+	const save = useChangeLog(guildId);
+	const used = settings.channels.filter(({ id }) => settings.categories.some(({ channel }) => channel?.id === id));
+	const open = used.filter((channel) => channel.public);
+	const broken = used.filter(({ missing }) => missing?.length);
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle className="font-semibold"><h2>日志发到哪里</h2></CardTitle>
-				<CardDescription>每一类可以发到不同的文字频道，选好就生效。</CardDescription>
-			</CardHeader>
-			<CardContent className="divide-y">
-				<Destination guildId={guildId} settings={settings} categories={settings.categories.map(({ id }) => id)} name="全部" about="一次设好下面五类" />
-				{settings.categories.map(({ id, name }) => <Destination key={id} guildId={guildId} settings={settings} categories={[id]} name={name} about={ABOUT[id]} />)}
-				{open.length > 0 && (
-					<p className="flex gap-2 pt-3 text-sm">
-						<TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-						所有人都看得到 {open.map(({ name }) => `#${name}`).join('、')}。日志里会有被删的讯息，包括非公开频道的，建议改成只有管理员看得到。
-					</p>
+		<>
+			<Group>
+				<Row icon={<IconTile color="#8e8e93"><Layers /></IconTile>} title="全部类别" note="一次设好下面五类">
+					<Destination save={save} name="全部类别" categories={settings.categories.map(({ id }) => id)} settings={settings} />
+				</Row>
+			</Group>
+			<Group
+				title="每一类发到哪里"
+				footer={(save.isError || open.length > 0 || broken.length > 0) && (
+					<>
+						<Problem error={save.error} />
+						{broken.map((channel) => <p key={channel.id} className="text-destructive">{labelOf(channel)} 现在发不出去，bot 缺少：{channel.missing!.join('、')}。</p>)}
+						{open.length > 0 && <p>所有人都看得到 {open.map(labelOf).join('、')}。日志里会有被删的讯息，包括非公开频道的，建议改成只有管理员看得到。</p>}
+					</>
 				)}
-			</CardContent>
-		</Card>
+			>
+				{settings.categories.map(({ id }) => {
+					const { name, about, icon: Icon, color } = CATEGORIES[id];
+					return <Row key={id} icon={<IconTile color={color}><Icon /></IconTile>} title={name} note={about}><Destination save={save} name={name} categories={[id]} settings={settings} /></Row>;
+				})}
+			</Group>
+		</>
 	);
 }
-
-const MARKS: Record<LogChannel['kind'], string> = { text: '# ', voice: '语音 ', category: '整个分类 ', forum: '论坛 ' };
 
 function Ignored({ guildId, settings }: { guildId: string; settings: Settings }) {
 	const save = useChangeLog(guildId);
 	const known = new Map(settings.channels.map((channel) => [channel.id, channel]));
 	const left = settings.channels.filter(({ id }) => !settings.ignored.some((one) => one.id === id)).map((channel) => ({ ...channel, missing: null }));
-	const label = (id: string) => (known.has(id) ? MARKS[known.get(id)!.kind] + known.get(id)!.name : unseen);
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle className="font-semibold"><h2>不记录的频道</h2></CardTitle>
-				<CardDescription>不记这些频道的讯息和语音，底下的频道和讨论串也一起排除。</CardDescription>
-			</CardHeader>
-			<CardContent className="flex flex-col gap-3">
-				{settings.ignored.length > 0 && (
-					<ul className="flex flex-wrap gap-2">
-						{settings.ignored.map(({ id }) => (
-							<li key={id} className="flex max-w-full items-center gap-1 rounded-lg bg-muted py-0.5 pr-0.5 pl-2.5 text-sm">
-								<span className="truncate">{label(id)}</span>
-								<Button variant="ghost" size="icon-xs" aria-label={`重新记录 ${label(id)}`} disabled={save.isPending} onClick={() => save.mutate({ ignore: id, on: false })}><X /></Button>
-							</li>
-						))}
-					</ul>
-				)}
-				<NativeSelect aria-label="加入不记录的频道" value="" disabled={save.isPending} onChange={(event) => save.mutate({ ignore: event.target.value, on: true })} className="sm:max-w-64">
-					<option value="" disabled>加入频道或分类…</option>
-					<ChannelOptions channels={left} label={({ id }) => label(id)} />
-				</NativeSelect>
-				<Problem error={save.error} />
-			</CardContent>
-		</Card>
+		<Group title="不记录的频道" footer={<><Problem error={save.error} /><p>不记这些频道的讯息和语音，底下的频道和讨论串也一起排除。</p></>}>
+			{settings.ignored.map(({ id }) => {
+				const label = known.has(id) ? labelOf(known.get(id)!) : UNSEEN;
+				return (
+					<Row
+						key={id}
+						title={label}
+						icon={<button type="button" aria-label={`重新记录 ${label}`} disabled={save.isPending} onClick={() => save.mutate({ ignore: id, on: false })} className="rounded-full text-[#ff3b30] outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50"><CircleMinus className="size-5.5" aria-hidden /></button>}
+					/>
+				);
+			})}
+			<Row icon={<CirclePlus className="size-5.5 text-[#34c759]" aria-hidden />} title="加入频道或分类">
+				<Select plain label="加入不记录的频道" value={null} shown="选择" groups={byParent(left)} disabled={save.isPending || !left.length} onChange={(id) => save.mutate({ ignore: id, on: true })} />
+			</Row>
+		</Group>
 	);
 }
 
-function Keeping({ guildId, settings: { keepDays, keepChoices, isAdmin } }: { guildId: string; settings: Settings }) {
+// Forever is longer than any number of days.
+const length = (days: number) => (days === FOREVER ? Infinity : days);
+
+function Keeping({ guildId, settings: { keepDays, keepChoices, keepDefault, isAdmin } }: { guildId: string; settings: Settings }) {
 	const save = useChangeLog(guildId);
 	// Waits for a yes: these entries are gone for good.
 	const [asking, setAsking] = useState<number | null>(null);
-	const choose = (days: number) => {
-		if (days < keepDays) return setAsking(days);
-		setAsking(null);
-		if (days !== keepDays) save.mutate({ keepDays: days });
-	};
+	const nameOf = (days: number) => keepChoices.find((choice) => choice.days === days)?.name ?? '';
+	const now = save.isPending && 'keepDays' in save.variables ? save.variables.keepDays : keepDays;
+	const choose = (days: number) => (length(days) < length(keepDays) ? setAsking(days) : save.mutate({ keepDays: days }));
 	return (
-		<Card>
-			<CardHeader>
-				<CardTitle className="font-semibold"><h2>网页上的记录</h2></CardTitle>
-				<CardDescription>把日志（包括被删讯息的原文）存在 bot 的服务器上，让拥有者和管理员在网页搜索。过期自动删除，bot 离开服务器时全部删除。</CardDescription>
-			</CardHeader>
-			<CardContent className="flex flex-col items-start gap-3">
-				<ToggleGroup variant="outline" size="sm" spacing={0} aria-label="保存多久" disabled={!isAdmin || save.isPending} value={[String(asking ?? keepDays)]} onValueChange={([next]) => next && choose(Number(next))}>
-					{[0, ...keepChoices].map((days) => <ToggleGroupItem key={days} value={String(days)} className="px-3!">{days ? `${days} 天` : '不保存'}</ToggleGroupItem>)}
-				</ToggleGroup>
-				{!isAdmin && <p className="text-sm text-muted-foreground">只有拥有者和管理员能改这一项。</p>}
-				{asking !== null && (
-					<div role="alert" className="flex flex-wrap items-center gap-2">
-						<span className="text-sm">{asking ? `超过 ${asking} 天的记录会马上删除，无法恢复。` : '保存的记录会马上全部删除，无法恢复。发到 Discord 的不受影响。'}</span>
-						<Button variant="destructive" size="sm" autoFocus onClick={() => {
-							save.mutate({ keepDays: asking });
-							setAsking(null);
-						}}>
-							删除
-						</Button>
-						<Button variant="ghost" size="sm" onClick={() => setAsking(null)}>取消</Button>
-					</div>
-				)}
-				<Problem error={save.error} />
-			</CardContent>
-		</Card>
+		<Group
+			title="网页上的记录"
+			footer={(
+				<>
+					<Problem error={save.error} />
+					<p>记录包括被删讯息的原文，存在 bot 的服务器上，只有拥有者和管理员看得到。bot 离开服务器时全部删除。</p>
+					{!isAdmin && <p>只有拥有者和管理员能改这一项。</p>}
+				</>
+			)}
+		>
+			<Row icon={<IconTile color="#0a84ff"><Archive /></IconTile>} title="保存记录" note="可以在网页搜索以前的日志">
+				<Switch aria-label="保存记录" checked={now !== 0} disabled={!isAdmin || save.isPending} onCheckedChange={(on) => choose(on ? keepDefault : 0)} />
+			</Row>
+			{now !== 0 && (
+				<Row icon={<IconTile color="#ff9500"><Clock /></IconTile>} title="保存多久">
+					<Select plain label="保存多久" value={now} shown={nameOf(now)} groups={[{ options: keepChoices.map(({ days, name }) => ({ value: days, label: name })) }]} disabled={!isAdmin || save.isPending} onChange={(days) => days !== keepDays && choose(days)} />
+				</Row>
+			)}
+			<Confirm
+				open={asking !== null}
+				title={asking ? `只保存 ${nameOf(asking)}？` : '不再保存记录？'}
+				action="删除"
+				onClose={() => setAsking(null)}
+				onConfirm={() => {
+					save.mutate({ keepDays: asking! });
+					setAsking(null);
+				}}
+			>
+				{asking ? '更早的记录会马上删除，无法恢复。' : '网页上的记录会马上全部删除，无法恢复。已经发到 Discord 的不受影响。'}
+			</Confirm>
+		</Group>
 	);
 }
 
 export function LogSettings() {
 	const { id } = useGuild();
 	const { data: settings, isError, refetch } = useLogSettings(id);
-	if (!settings) return isError ? <Failed onRetry={refetch} /> : <Skeleton className="h-96 rounded-xl" />;
+	if (!settings) return isError ? <Failed onRetry={refetch} /> : <Skeleton className="h-96 rounded-[1.125rem]" />;
 	return (
-		<div className="flex flex-col gap-4">
-			<h1 className="sr-only">日志设定</h1>
+		<div className="flex flex-col gap-7">
 			{settings.gaps.length > 0 && (
-				<ul className="flex flex-col gap-2 rounded-xl px-4 py-3 text-sm ring-1 ring-foreground/15">
-					{settings.gaps.map((gap) => <li key={gap} className="flex gap-2"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{GAPS[gap]}</li>)}
-				</ul>
+				<Group>
+					{settings.gaps.map((gap) => <Row key={gap} icon={<IconTile color="#ff9500"><TriangleAlert /></IconTile>} title={GAPS[gap][0]} note={GAPS[gap][1]} />)}
+				</Group>
 			)}
-			<div className="grid items-start gap-4 lg:grid-cols-2">
-				<Destinations guildId={id} settings={settings} />
-				<div className="flex flex-col gap-4">
-					<Ignored guildId={id} settings={settings} />
-					<Keeping guildId={id} settings={settings} />
-				</div>
-			</div>
+			<Destinations guildId={id} settings={settings} />
+			<Ignored guildId={id} settings={settings} />
+			<Keeping guildId={id} settings={settings} />
 		</div>
 	);
 }

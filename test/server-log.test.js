@@ -40,7 +40,7 @@ afterEach(() => {
 	fs.rmSync(dir, { recursive: true, force: true });
 });
 
-function open({ intents = allIntents, on = ALL_CATEGORIES } = {}) {
+function open({ intents = allIntents, on = ALL_CATEGORIES, hasPage = true } = {}) {
 	const client = new Client({ intents, partials });
 	clients.push(client);
 	const packet = (type, d) => handlers[type](client, { d }, { id: 0, status: Status.Ready });
@@ -71,7 +71,7 @@ function open({ intents = allIntents, on = ALL_CATEGORIES } = {}) {
 	};
 	const store = createLogStore(':memory:');
 	if (on.length) store.setChannel(GUILD, on, LOG);
-	const { flush } = startServerLog(client, { store, auditDelayMs: 20, collectMs: 5 });
+	const { flush } = startServerLog(client, { store, auditDelayMs: 20, collectMs: 5, hasPage });
 	const write = (content, { author = ANN, channel = CHAT, ...extra } = {}) => {
 		const message = {
 			id: snowflake(), channel_id: channel, guild_id: GUILD, author: users[author], member: { roles: [] }, content, type: 0,
@@ -314,22 +314,21 @@ test('the settings survive a restart and are forgotten with their channel or ser
 	store.setChannel(GUILD, ['voice'], null);
 	store.setIgnored(GUILD, CHAT, true);
 	store.setIgnored(GUILD, CHAT, true);
-	assert.deepEqual(other.guildLog(GUILD), { channels: { messages: LOG }, ignored: [CHAT], keepDays: 0 });
+	assert.deepEqual(other.guildLog(GUILD), { channels: { messages: LOG }, ignored: [CHAT], keepDays: 90 });
 	store.forgetChannel(GUILD, LOG);
 	assert.equal(other.channelFor(GUILD, 'messages'), undefined);
 	store.forgetGuild(GUILD);
 	store.close();
-	assert.deepEqual(other.guildLog(GUILD), { channels: {}, ignored: [], keepDays: 0 });
+	assert.deepEqual(other.guildLog(GUILD), { channels: {}, ignored: [], keepDays: 90 });
 	other.close();
 });
 
-test('entries are kept only for a server that wants it, found again, and gone after their days', () => {
+test('entries are found again, and gone after their days', () => {
 	let now = Date.parse('2027-01-02T12:00:00Z');
 	const DAY = 24 * 60 * 60 * 1000;
 	const store = createLogStore(':memory:', { now: () => now });
 	const entry = (text, extra) => ({ category: 'messages', title: '删除讯息', color: 1, text, names: {}, ...extra });
 	store.setKeepDays(GUILD, 30);
-	store.setKeepDays('999', 30);
 	store.record(GUILD, entry('**作者**：<@500>（foo\\_bar）', { names: { 500: 'Ann' } }));
 	now += DAY;
 	store.record(GUILD, entry('100% sure', { category: 'voice' }));
@@ -362,9 +361,16 @@ test('entries are kept only for a server that wants it, found again, and gone af
 	store.setKeepDays(GUILD, 90);
 	assert.deepEqual(texts({}), []);
 	assert.equal(store.entries('999', { limit: 10 }).length, 1);
-	store.forgetGuild('999');
-	store.setKeepDays('999', 30);
+	store.setKeepDays('999', -1);
+	now += 10_000 * DAY;
+	assert.equal(store.prune(), 0);
+	assert.equal(store.entries('999', { limit: 10 }).length, 1);
+	store.setKeepDays('999', 0);
+	store.setKeepDays('999', -1);
 	assert.deepEqual(store.entries('999', { limit: 10 }), []);
+	store.record('999', entry('again'));
+	store.forgetGuild('999');
+	assert.deepEqual([store.entries('999', { limit: 10 }), store.keepDays('999')], [[], 90]);
 	store.close();
 });
 
@@ -372,6 +378,7 @@ test('the bot keeps what it posts, with names, and says where it is and what it 
 	const { client, store, write, remove, flush, packet } = open();
 	assert.deepEqual(store.guilds(), [GUILD]);
 	assert.deepEqual(store.sees(), { content: true, members: true });
+	store.setKeepDays(GUILD, 0);
 	remove(write('not kept'));
 	await flush();
 	store.setKeepDays(GUILD, 7);
@@ -384,7 +391,12 @@ test('the bot keeps what it posts, with names, and says where it is and what it 
 	assert.deepEqual(entries[0].names, { [ANN]: 'Ann', [CHAT]: 'chat', [LOG]: 'log', [ROLE]: 'Helpers' });
 	packet('GUILD_DELETE', { id: GUILD });
 	await flush();
-	assert.deepEqual([store.guilds(), store.keepDays(GUILD)], [[], 0]);
+	assert.deepEqual([store.guilds(), store.keepDays(GUILD)], [[], 90]);
+	// Nobody could read it there.
+	const without = open({ hasPage: false });
+	without.remove(without.write('posted, not kept'));
+	assert.equal((await without.cards()).length, 1);
+	assert.deepEqual(without.store.entries(GUILD, { limit: 10 }), []);
 });
 
 test('a log channel that is gone is forgotten', async () => {

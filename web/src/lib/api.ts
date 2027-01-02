@@ -174,9 +174,10 @@ export interface LogChannel {
 export interface LogSettings {
 	categories: { id: LogCategory; name: string; channel: NamedChannel | null }[];
 	ignored: NamedChannel[];
-	// 0: nothing is kept.
+	// 0: nothing is kept; -1: forever.
 	keepDays: number;
-	keepChoices: number[];
+	keepChoices: { days: number; name: string }[];
+	keepDefault: number;
 	isAdmin: boolean;
 	channels: LogChannel[];
 	gaps: ('auditLog' | 'content' | 'members')[];
@@ -211,6 +212,8 @@ export const useLog = (guildId: string, search: LogSearch, enabled: boolean) => 
 	enabled,
 	queryKey: [...logOf(guildId), 'entries', search],
 	queryFn: ({ pageParam }) => readGuild<LogPage>(`/api/guilds/${guildId}/log?${new URLSearchParams({ ...search, ...(pageParam && { before: String(pageParam) }) })}`),
+	// Typing on keeps the last answer in view, but never another server's.
+	placeholderData: (previous, query) => (query?.queryKey[1] === guildId ? previous : undefined),
 	initialPageParam: null as number | null,
 	getNextPageParam: ({ next }) => next,
 });

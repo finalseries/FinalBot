@@ -30,7 +30,7 @@ function App() {
 	return (
 		<Routes>
 			<Route path="/" element={<><Header me={me} /><Servers me={me} /></>} />
-			<Route path="/servers/:guild" element={<><Header me={me} /><Server me={me} /></>}>
+			<Route path="/servers/:guild" element={<><Header me={me} inServer /><Server me={me} /></>}>
 				<Route index element={<Overview />} />
 				<Route path="messages" element={<Activity key="messages" metric="messages" />} />
 				{me.apiReady && <Route path="api" element={<Keys />} />}

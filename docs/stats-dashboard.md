@@ -14,6 +14,7 @@
 
 - `web/`：页面。React、Tailwind、shadcn（base-nova）、Motion、Recharts；有自己的 `package.json`，建置结果 `web/dist` 由 `web.ts` 提供。
 - `services/web/`：登录、权限、接口。统计只读，只写 API 密钥；服务器日志（`serverLog.ts`）读写 `data/server-log.db`；登录状态放在使用者自己的加密 cookie 里（AES-256-GCM，HttpOnly，最多 7 天）。
+- 外观照 Apple 的设计：系统颜色、分组清单、侧边栏（手机是底部分页列）。颜色和圆角在 `web/src/index.css`，共用的清单、分段按钮和图标在 `web/src/components/group-list.tsx`、`segmented.tsx`。字体用系统的（Apple 装置是 San Francisco），不附带 Apple 的字体或图标。
 - 给其他程式用的 API 在同一个服务的 `/api/v1`，见 [api.md](api.md)。
 - 时间都照 `TIMEZONE`（默认台北）。
 - 作者的正式网址 `bot.yohaneowo.com`。
@@ -32,9 +33,9 @@
 
 `/servers/<id>/log` 看记录，`/servers/<id>/log/settings` 改设定，跟 `/logger` 指令改的是同一份。
 
-1. 保存是每个服务器自己开的，默认不存。记录里有所有频道被删的讯息，所以只有拥有者和管理员能看、能改保存天数；只有「管理服务器」权限的人可以选频道，但只能选自己看得到的频道。
+1. 默认保存 90 天（`DEFAULT_KEEP`），每个服务器可以改成 7、30 天、1 年、永久或不保存；bot 没有 `WEB_PUBLIC_URL` 时没人看得到，就不存。记录里有所有频道被删的讯息，所以只有拥有者和管理员能看、能改保存天数；只有「管理服务器」权限的人可以选频道，但只能选自己看得到的频道。
 2. bot 自己不在网页的进程里：它把所在的服务器和开了哪些 intent 写进 `data/server-log.db`，网页才知道；频道清单和权限由网页用 `TOKEN` 向 Discord 查（最多沿用 10 秒）。没有 `TOKEN` 就没有日志页。
-3. bot 每小时删掉过期的记录；查询本身也只给保存天数以内的。
+3. bot 每小时删掉过期的记录；查询本身也只给保存天数以内的。选永久的服务器，档案会一直变大。
 4. 从网页改设定会写进 `web` 容器的日志；有开保存时，记录里也会多一笔「日志设定变更（网页）」。
 
 ## 出错、速度与保护

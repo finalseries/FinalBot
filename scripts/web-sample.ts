@@ -54,11 +54,11 @@ function sampleLog() {
 		store.setChannel(id, ALL_CATEGORIES, LOG.id);
 		store.setIgnored(id, PICTURES.id, true);
 	}
-	store.setKeepDays(GUILDS[1].id, 30);
+	store.setKeepDays(GUILDS[3].id, 0);
 	const entries: [number, Category, string, keyof typeof COLORS, string, string?][] = [
 		[2, 'messages', '删除讯息', 'removed', lines([
 			['作者', person(FISH.id, FISH)], ['频道', place(CHAT)], ['发送时间', when(clock - 5 * 60_000)], ['删除者', person(MOON.id, MOON)], ['附件', 'screenshot.png'],
-			['原文', `\n${quote('有人要一起看新番吗？\n我先占 <#' + LOBBY.id + '>，八点开始 <t:99999999999999:f>', 400)}`],
+			['原文', `\n${quote('有人要一起看新番吗？\n我先占 <#' + LOBBY.id + '>，八点开始', 400)}`],
 		])],
 		[9, 'messages', '编辑讯息', 'changed', lines([
 			['作者', person(KIRA.id, KIRA)], ['频道', place(CHAT)], ['讯息', `https://discord.com/channels/${GUILDS[1].id}/${CHAT.id}/400000000000000001`],
@@ -69,6 +69,8 @@ function sampleLog() {
 		[41, 'messages', '批量删除讯息', 'removed', lines([['频道', place(CHAT)], ['数量', '12 则'], ['删除者', person(MOON.id, MOON)], ['原文', '见附件（台北标准时间）']]),
 			Array.from({ length: 12 }, (_, i) => `[2027-01-02 21:04:${String(i).padStart(2, '0')}] xiaoyu (${FISH.id})\n洗频 ${i + 1}\n`).join('\n')],
 		[700, 'members', '成员加入', 'added', lines([['成员', person(FISH.id, FISH)], ['帐号建立于', `${when(clock - 400 * 86_400_000)}（${when(clock - 400 * 86_400_000, 'R')}）`], ['目前人数', '412']])],
+		// Anybody can write a time that doesn't exist.
+		[1450, 'messages', '删除讯息', 'removed', lines([['作者', person(KIRA.id, KIRA)], ['频道', place(CHAT)], ['原文', `\n${quote('<t:99999999999999:f>', 400)}`]])],
 		[1500, 'server', '身分组变更', 'changed', lines([['对象', '<@&500>（版主）'], ['操作者', person(MOON.id, MOON)], ['加上权限', 'ManageMessages、ModerateMembers']])],
 	];
 	for (let i = 0; i < 60; i++) entries.push([1600 + i * 30, 'voice', i % 2 ? '进入语音频道' : '离开语音频道', i % 2 ? 'added' : 'removed', lines([['成员', person(KIRA.id, KIRA)], ['频道', place(LOBBY)]])]);

@@ -12,7 +12,8 @@ interface Row {
 	quote: string | null;
 }
 
-function rowsOf(text: string) {
+// hasFile: a button opens the file, which is better than saying there is one.
+export function rowsOf({ text, hasFile }: LogEntry) {
 	const rows: Row[] = [];
 	for (const line of text.split('\n')) {
 		const [, label, value] = /^\*\*(.+?)\*\*：(.*)$/.exec(line) ?? [];
@@ -22,7 +23,7 @@ function rowsOf(text: string) {
 		else if (line.startsWith('> ')) last.quote = last.quote === null ? line.slice(2) : `${last.quote}\n${line.slice(2)}`;
 		else last.value += `\n${line}`;
 	}
-	return rows;
+	return rows.filter(({ value }) => !(hasFile && value.startsWith('见附件')));
 }
 
 const MARKUP = /<(@&|@|#)(\d+)>(?:（((?:\\.|[^）\\])*)）)?|<t:(\d+):(\w)>|(https:\/\/discord\.com\/channels\/[\d/]+)|\\([^A-Za-z0-9\s])/g;
@@ -44,10 +45,10 @@ function Marked({ text, names, onPerson, written = false }: { text: string; name
 		if (kind) {
 			const called = given === undefined ? undefined : unescape(given);
 			const name = names[id] ?? called ?? id;
-			const more = called && called !== name && <span className="text-muted-foreground">（{called}）</span>;
+			const more = called && called !== name && <span className="opacity-60">（{called}）</span>;
 			parts.push(kind === '@'
-				? <span key={key}><button type="button" title="只看和这个人有关的" onClick={() => onPerson(id)} className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">@{name}</button>{more}</span>
-				: <span key={key}><span className="font-medium">{kind === '#' ? '#' : '@'}{name}</span>{more}</span>);
+				? <span key={key}><button type="button" title="只看和这个人有关的" onClick={() => onPerson(id)} className="rounded-sm font-medium underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50">{written && '@'}{name}</button>{more}</span>
+				: <span key={key}><span className="font-medium">{kind === '#' ? '#' : written && '@'}{name}</span>{more}</span>);
 		}
 		else if (seconds) {
 			const at = Number(seconds) * 1000;
@@ -55,7 +56,7 @@ function Marked({ text, names, onPerson, written = false }: { text: string; name
 			parts.push(at > MAX_TIME ? all : style === 'R' ? formatAgo(at) : clock.moment(at));
 		}
 		else if (url) {
-			parts.push(<a key={key} href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">在 Discord 打开</a>);
+			parts.push(<a key={key} href={url} target="_blank" rel="noreferrer" className="text-tint hover:underline">在 Discord 打开</a>);
 		}
 		else {
 			parts.push(character);
@@ -64,16 +65,37 @@ function Marked({ text, names, onPerson, written = false }: { text: string; name
 	return <>{parts}{text.slice(end)}</>;
 }
 
-export function LogText({ entry: { text, names }, onPerson }: { entry: LogEntry; onPerson: (id: string) => void }) {
+// Without links and buttons, for one line in the list.
+export function plainText(text: string, names: LogEntry['names'], moment: (at: number) => string) {
+	return text.replace(MARKUP, (all, kind, id, given, seconds, style, url, character) => {
+		if (kind) return `${kind === '#' ? '#' : ''}${names[id] ?? (given ? unescape(given) : id)}`;
+		if (seconds) return Number(seconds) * 1000 > MAX_TIME ? all : style === 'R' ? formatAgo(Number(seconds) * 1000) : moment(Number(seconds) * 1000);
+		return url ? '' : character;
+	});
+}
+
+// What somebody wrote looks like a message; the version that counts is blue.
+export function LogText({ entry, onPerson }: { entry: LogEntry; onPerson: (id: string) => void }) {
+	const { names } = entry;
+	const rows = rowsOf(entry);
 	return (
-		<dl className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
-			{rowsOf(text).map(({ label, value, quote }, i) => (
-				<div key={i} className={cn('flex max-w-full flex-wrap gap-x-2', quote !== null && 'w-full')}>
-					{label && <dt className="shrink-0 text-muted-foreground">{label}</dt>}
-					{value && <dd className="min-w-0 break-words whitespace-pre-wrap"><Marked text={value} names={names} onPerson={onPerson} /></dd>}
-					{quote !== null && <dd className="mt-0.5 w-full min-w-0 rounded-lg bg-muted px-3 py-2 break-words whitespace-pre-wrap"><Marked written text={quote} names={names} onPerson={onPerson} /></dd>}
-				</div>
+		<div className="flex flex-col gap-4">
+			<dl className="overflow-hidden rounded-[1.125rem] bg-card pl-4 lg:bg-muted/60">
+				{rows.filter(({ value }) => value).map(({ label, value }, i) => (
+					<div key={i} className="flex gap-4 border-b py-2.5 pr-4 text-[0.9375rem] last:border-0">
+						{label && <dt className="w-20 shrink-0 text-muted-foreground">{label}</dt>}
+						<dd className="min-w-0 flex-1 break-words whitespace-pre-wrap"><Marked text={value} names={names} onPerson={onPerson} /></dd>
+					</div>
+				))}
+			</dl>
+			{rows.filter(({ quote }) => quote !== null).map(({ label, quote }) => (
+				<figure key={label} className="flex flex-col items-start gap-1">
+					<figcaption className="px-3 text-xs text-muted-foreground">{label}</figcaption>
+					<blockquote className={cn('max-w-full rounded-[1.125rem] px-3.5 py-2 text-[0.9375rem] break-words whitespace-pre-wrap', label === '改后' ? 'bg-primary text-primary-foreground' : 'bg-card lg:bg-muted')}>
+						<Marked written text={quote!} names={names} onPerson={onPerson} />
+					</blockquote>
+				</figure>
 			))}
-		</dl>
+		</div>
 	);
 }

@@ -78,10 +78,12 @@ const now = () => new Date().toISOString();
 // A room of /voice-hub is deleted as soon as it's empty.
 const placeOf = (channel: { id: string; name?: string | null }) => place(channel, hubOfRoom(channel.id) !== undefined);
 
-function startServerLog(client: import('discord.js').Client<true>, { store = getStore(), auditDelayMs = AUDIT_DELAY_MS, collectMs }: {
+function startServerLog(client: import('discord.js').Client<true>, { store = getStore(), auditDelayMs = AUDIT_DELAY_MS, collectMs, hasPage = Boolean(process.env.WEB_PUBLIC_URL) }: {
 	store?: LogStore;
 	auditDelayMs?: number;
 	collectMs?: number;
+	// Without the web page nobody could read what is kept, so nothing is.
+	hasPage?: boolean;
 } = {}) {
 	const me = client.user.id;
 	const content = readsContent(client);
@@ -112,7 +114,7 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 		const channelId = store.channelFor(guildId, category);
 		if (!channelId) return;
 		sender.push(channelId, card);
-		if (!store.keepDays(guildId)) return;
+		if (!hasPage || !store.keepDays(guildId)) return;
 		const { title = '', color = COLORS.other, description = '' } = card.embed;
 		store.record(guildId, { category, title, color, text: description, names: namesIn(description, guildId), file: card.file?.text });
 	}
