@@ -54,11 +54,13 @@ function setIgnored(interaction: GuildInteraction, ignore: boolean) {
 }
 
 function describe(interaction: GuildInteraction) {
+	const site = process.env.WEB_PUBLIC_URL?.replace(/\/+$/, '');
 	const { channels, ignored, keepDays } = getStore().guildLog(interaction.guildId);
 	return [
 		...ALL_CATEGORIES.map((category) => `**${CATEGORIES[category]}**：${channels[category] ? `<#${channels[category]}>` : '没有开启'}`),
 		`**不记录的频道**：${ignored.map((id) => `<#${id}>`).join(' ') || '没有'}`,
 		...(keepDays ? [`**网页上的记录**：保存 ${keepDays} 天`] : []),
+		...(site ? [`在网页设定：<${site}/servers/${interaction.guildId}/log/settings>`] : []),
 		...gaps(interaction),
 	].join('\n');
 }
