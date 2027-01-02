@@ -1,4 +1,5 @@
 const { embedLength }: typeof import('discord.js') = require('discord.js');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
 
 // Posts the cards, several per message: a raid or a clean-up causes more events than Discord lets a bot
 // post one by one.
@@ -25,7 +26,7 @@ function nextBatch(cards: Card[]) {
 	return cards.splice(0, tooMany === -1 ? cards.length : tooMany);
 }
 
-function createSender({ deliver, collectMs = COLLECT_MS, maxWaiting = MAX_WAITING, log = console }: {
+function createSender({ deliver, collectMs = COLLECT_MS, maxWaiting = MAX_WAITING, log = createLogger('logger') }: {
 	deliver: (channelId: string, cards: Card[]) => Promise<unknown>;
 	collectMs?: number;
 	maxWaiting?: number;
@@ -43,7 +44,7 @@ function createSender({ deliver, collectMs = COLLECT_MS, maxWaiting = MAX_WAITIN
 				await deliver(channelId, batch);
 			}
 			catch (error) {
-				log.warn(`[logger] Could not post ${batch.length} log entries:`, error.message);
+				log.warn(`Could not post ${batch.length} log entries:`, error.message);
 			}
 		}
 		waiting.delete(channelId);
@@ -69,7 +70,7 @@ function createSender({ deliver, collectMs = COLLECT_MS, maxWaiting = MAX_WAITIN
 				cards.push(card);
 			}
 			else {
-				log.warn('[logger] Too many events at once, a log entry was dropped.');
+				log.warn('Too many events at once, a log entry was dropped.');
 			}
 		},
 		flush: () => Promise.all([...waiting.keys()].map(start)),
