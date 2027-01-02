@@ -1,4 +1,5 @@
 import type { Json, MediaFile, MediaResult, OnStage } from '../types.ts';
+const { once }: typeof import('node:events') = require('node:events');
 const fs: typeof import('node:fs/promises') = require('node:fs/promises');
 const path: typeof import('node:path') = require('node:path');
 const { downloadToFile, imageExtension, attachFiles }: import('./download.ts').Api = require('./download.ts');
@@ -40,10 +41,11 @@ let cachedConfig: QueryConfig | null = null;
 let pendingConfig: Promise<QueryConfig> | null = null;
 
 function request(url: string, options: RequestInit & { headers?: Record<string, string> } = {}) {
+	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 	return fetch(url, {
 		...options,
 		headers: { 'User-Agent': BROWSER_USER_AGENT, ...options.headers },
-		signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+		signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
 	});
 }
 
@@ -99,13 +101,15 @@ async function discoverQueryConfig(postPath: string): Promise<QueryConfig> {
 	const urls = [...routeBundles, ...pageBundles];
 
 	let found = null as Pick<QueryConfig, 'docId' | 'providers'> | null;
+	const batch = new AbortController();
 	const queue = [...urls];
-	await Promise.all(
+	const scan = Promise.all(
 		Array.from({ length: BUNDLE_FETCH_CONCURRENCY }, async () => {
 			while (queue.length && !found) {
-				const js = await request(queue.shift() as string)
+				const js = await request(queue.shift() as string, { signal: batch.signal })
 					.then((response) => response.text())
 					.catch(() => '');
+				if (found) return;
 				const start = js.indexOf(`name:"${QUERY_NAME}"`);
 				if (start < 0) continue;
 
@@ -113,10 +117,15 @@ async function discoverQueryConfig(postPath: string): Promise<QueryConfig> {
 					new RegExp(`__d\\("${QUERY_NAME}_threadsRelayOperation",\\[\\],\\(function\\([^)]*\\)\\{\\w+\\.exports="(\\d+)"`),
 				)?.[1];
 				const providers = [...new Set(js.slice(start, js.indexOf('}}', start)).match(/__relay_internal__pv__\w+/g) as string[])];
-				if (docId) found = { docId, providers };
+				if (docId) {
+					found = { docId, providers };
+					batch.abort();
+				}
 			}
 		}),
 	);
+	// A match can unblock the caller before the other downloads finish aborting.
+	await Promise.race([scan, once(batch.signal, 'abort')]);
 
 	if (!found) {
 		throw new Error(`Could not find ${QUERY_NAME} in the Threads web bundles (${urls.length} scanned)`);
