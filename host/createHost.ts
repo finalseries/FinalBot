@@ -25,6 +25,7 @@ declare global {
 		enabled?(): boolean;
 		commands?: BotCommand[];
 		intents?: number[];
+		partials?: number[];
 		interactions?: Route[];
 		onReady?: ReadyHandler;
 	}
@@ -33,6 +34,7 @@ declare global {
 function createHost(plugins: BotPlugin[]) {
 	const commands: BotCommand[] = [];
 	const intents: number[] = [];
+	const partials: number[] = [];
 	const interactions: Route[] = [];
 	const onReady: ReadyHandler[] = [];
 
@@ -40,6 +42,7 @@ function createHost(plugins: BotPlugin[]) {
 		if (plugin.enabled?.() === false) continue;
 		commands.push(...(plugin.commands ?? []));
 		intents.push(...(plugin.intents ?? []));
+		partials.push(...(plugin.partials ?? []));
 		interactions.push(...(plugin.interactions ?? []));
 		if (plugin.onReady) onReady.push(plugin.onReady);
 	}
@@ -59,7 +62,7 @@ function createHost(plugins: BotPlugin[]) {
 		return false;
 	}
 
-	return { commands, intents, onReady, dispatch };
+	return { commands, intents, partials, onReady, dispatch };
 }
 
 module.exports = { createHost };

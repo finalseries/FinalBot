@@ -189,7 +189,7 @@ test('signing out clears the cookie and gives the access back to Discord', async
 
 test('without the sign-in settings the page still opens and says so', async (t) => {
 	const { get } = await start(t, { noLogin: true });
-	assert.deepEqual(await (await get('/api/me')).json(), { user: null, loginReady: false, guilds: [], timezone: '台北时间', sourceUrl: 'https://code.test', apiReady: false });
+	assert.deepEqual(await (await get('/api/me')).json(), { user: null, loginReady: false, guilds: [], timezone: '台北时间', sourceUrl: 'https://code.test', apiReady: false, timeZone: null });
 	assert.equal((await get('/auth/login')).headers.get('location'), '/');
 	assert.equal((await get('/healthz')).status, 200);
 });

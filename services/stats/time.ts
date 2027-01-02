@@ -74,6 +74,18 @@ function createCalendar(timeZone = pickTimezone()) {
 	return { timeZone, name, local, lastDays, previous };
 }
 
-const api = { createCalendar, hourOf, pickTimezone, HOUR_MS };
+// When a calendar day (2027-01-02) begins in a time zone, in milliseconds. NaN: no such day.
+function startOfDay(date: string, timeZone: string, daysLater = 0) {
+	const midnight = Date.parse(date) + daysLater * DAY_MS;
+	if (Number.isNaN(midnight)) return NaN;
+	const wanted = new Date(midnight).toISOString().slice(0, 10);
+	const format = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+	// Midnight there is at most 14 hours before or 12 after midnight in UTC, on a quarter of an hour.
+	let start = midnight - 15 * HOUR_MS;
+	while (format.format(start) < wanted) start += HOUR_MS / 4;
+	return start;
+}
+
+const api = { createCalendar, hourOf, pickTimezone, startOfDay, HOUR_MS };
 module.exports = api;
 export type Api = typeof api;

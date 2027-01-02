@@ -1,4 +1,4 @@
-import { keepPreviousData, QueryClient, useMutation, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, QueryClient, useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 
 // What web.ts answers (services/web/app.ts).
 
@@ -6,6 +6,11 @@ export interface Guild {
 	id: string;
 	name: string;
 	icon: string | null;
+	// What there is to see: the statistics are turned on; the bot is there, so its log can be.
+	stats: boolean;
+	log: boolean;
+	// The owner or an administrator: may see every channel.
+	admin: boolean;
 }
 
 export interface Me {
@@ -18,6 +23,8 @@ export interface Me {
 	sourceUrl: string;
 	// Whether this server answers other programs (/api/v1).
 	apiReady: boolean;
+	// Asia/Taipei: for the times in the log. null: this server has no log pages.
+	timeZone: string | null;
 }
 
 export interface Overview {
@@ -99,7 +106,7 @@ async function readMe(): Promise<Me> {
 		return await read<Me>('/api/me');
 	}
 	catch (error) {
-		if (error instanceof ApiError && error.status === 401) return { user: null, loginReady: true, guilds: [], timezone: '', sourceUrl: '', apiReady: false };
+		if (error instanceof ApiError && error.status === 401) return { user: null, loginReady: true, guilds: [], timezone: '', sourceUrl: '', apiReady: false, timeZone: null };
 		throw error;
 	}
 }
@@ -142,6 +149,88 @@ export const useCreateKey = (guildId: string) => useMutation({
 export const useRemoveKey = (guildId: string) => useMutation({
 	mutationFn: (name: string) => readGuild(`/api/guilds/${guildId}/keys?name=${encodeURIComponent(name)}`, change('DELETE')),
 	onSettled: refreshKeys(guildId),
+});
+
+// ── The server log ──
+
+export type LogCategory = 'messages' | 'members' | 'moderation' | 'voice' | 'server';
+
+// name null: gone, or a channel this person can't see.
+interface NamedChannel {
+	id: string;
+	name: string | null;
+}
+
+export interface LogChannel {
+	id: string;
+	name: string;
+	kind: 'text' | 'voice' | 'category' | 'forum';
+	parent: string | null;
+	public: boolean;
+	// What the bot may not do there but has to; null: can't hold a log.
+	missing: string[] | null;
+}
+
+export interface LogSettings {
+	categories: { id: LogCategory; name: string; channel: NamedChannel | null }[];
+	ignored: NamedChannel[];
+	// 0: nothing is kept; -1: forever.
+	keepDays: number;
+	keepChoices: { days: number; name: string }[];
+	keepDefault: number;
+	isAdmin: boolean;
+	channels: LogChannel[];
+	gaps: ('auditLog' | 'content' | 'members')[];
+}
+
+export interface LogEntry {
+	id: number;
+	at: number;
+	category: LogCategory;
+	title: string;
+	color: number;
+	// The card in Discord, in Discord's own markup; names: what the ids in it were called.
+	text: string;
+	names: Record<string, string>;
+	hasFile: boolean;
+}
+
+interface LogPage {
+	keepDays: number;
+	entries: LogEntry[];
+	// Where the next page starts; null: that was all.
+	next: number | null;
+}
+
+export type LogSearch = Partial<Record<'category' | 'q' | 'from' | 'to', string>>;
+export type LogChange = { categories: LogCategory[]; channelId: string | null } | { ignore: string; on: boolean } | { keepDays: number };
+
+const logOf = (guildId: string) => ['guild', guildId, 'log'];
+
+// Only the owner and administrators get an answer.
+export const useLog = (guildId: string, search: LogSearch, enabled: boolean) => useInfiniteQuery({
+	enabled,
+	queryKey: [...logOf(guildId), 'entries', search],
+	queryFn: ({ pageParam }) => readGuild<LogPage>(`/api/guilds/${guildId}/log?${new URLSearchParams({ ...search, ...(pageParam && { before: String(pageParam) }) })}`),
+	// Typing on keeps the last answer in view, but never another server's.
+	placeholderData: (previous, query) => (query?.queryKey[1] === guildId ? previous : undefined),
+	initialPageParam: null as number | null,
+	getNextPageParam: ({ next }) => next,
+});
+
+export const useLogFile = (guildId: string, entry: number, wanted: boolean) => useQuery({
+	queryKey: [...logOf(guildId), 'file', entry],
+	queryFn: () => readGuild<{ text: string }>(`/api/guilds/${guildId}/log/${entry}/file`),
+	enabled: wanted,
+	staleTime: Infinity,
+});
+
+export const useLogSettings = (guildId: string) => useQuery({ queryKey: [...logOf(guildId), 'settings'], queryFn: () => readGuild<LogSettings>(`/api/guilds/${guildId}/log/settings`) });
+
+export const useChangeLog = (guildId: string) => useMutation({
+	mutationFn: (wanted: LogChange) => readGuild(`/api/guilds/${guildId}/log/settings`, change('PATCH', wanted)),
+	// Waits for the new settings, so that a choice doesn't jump back for a moment.
+	onSettled: () => queryClient.invalidateQueries({ queryKey: logOf(guildId) }),
 });
 
 export async function signOut() {
