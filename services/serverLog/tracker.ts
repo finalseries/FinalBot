@@ -28,8 +28,8 @@ const intents = [
 	...(process.env.LOGGER_CONTENT_INTENT === 'true' ? [GatewayIntentBits.MessageContent] : []),
 	...(process.env.LOGGER_MEMBERS_INTENT === 'true' ? [GatewayIntentBits.GuildMembers] : []),
 ];
-// Without it, Discord's news about a message the bot never saw is dropped.
-const partials = [Partials.Message];
+// Without them, news about a message or a member the bot has not seen is dropped.
+const partials = [Partials.Message, Partials.GuildMember];
 
 // Another feature may have asked for the intent, so the client is what counts.
 const readsContent = (client: Client) => client.options.intents.has(GatewayIntentBits.MessageContent);
@@ -243,11 +243,12 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 		]));
 	}
 
-	function onLeave({ guild, user, joinedTimestamp, roles }: GuildMember) {
+	function onLeave({ guild, user, joinedTimestamp, roles, partial }: GuildMember) {
 		if (user.id === me) return;
 		const held = roles.cache.filter(({ id }) => id !== guild.id).map(({ id }) => `<@&${id}>`);
 		post(guild.id, 'members', memberCard('成员离开', COLORS.removed, user, [
 			['加入于', joinedTimestamp ? `${when(joinedTimestamp)}（${when(joinedTimestamp, 'R')}）` : null],
+			['备注', partial && 'bot 没见过这位成员，不知道加入时间和身分组'],
 			['身分组', held.length > 30 ? `${held.slice(0, 30).join(' ')} 等 ${held.length} 个` : held.join(' ')],
 			['目前人数', String(guild.memberCount)],
 		]));

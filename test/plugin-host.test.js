@@ -45,7 +45,7 @@ test('ping works as a guild command and the loaded plugins add no privileged int
 	const loaded = collectCommands();
 	assert.equal(loaded.host, host);
 	assert.deepEqual([...new Set(host.intents)], [GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildModeration]);
-	assert.deepEqual(host.partials, [Partials.Message]);
+	assert.deepEqual(host.partials, [Partials.Message, Partials.GuildMember]);
 	const ping = loaded.commands.find((command) => command.data.name === 'ping');
 	const replies = [];
 	await ping.execute({ reply: async (text) => replies.push(text) });

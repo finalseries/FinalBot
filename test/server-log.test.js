@@ -178,8 +178,10 @@ test('members: joining, leaving, renaming', async () => {
 	bot.packet('GUILD_MEMBER_ADD', { guild_id: GUILD, user: { id: snowflake(), username: 'new', discriminator: '0' }, roles: [], joined_at: new Date().toISOString() });
 	bot.packet('GUILD_MEMBER_UPDATE', { guild_id: GUILD, user: { ...users[ANN], username: 'ann_2' }, roles: [ROLE], joined_at: '2026-01-01T00:00:00.000Z' });
 	bot.packet('GUILD_MEMBER_REMOVE', { guild_id: GUILD, user: users[ANN] });
+	bot.packet('GUILD_MEMBER_REMOVE', { guild_id: GUILD, user: { id: '502', username: 'quiet', discriminator: '0' } });
 	const cards = await bot.cards();
-	assert.deepEqual(cards.map(({ title }) => title), ['成员加入', '成员改名', '成员离开']);
+	assert.deepEqual(cards.map(({ title }) => title), ['成员加入', '成员改名', '成员离开', '成员离开']);
+	assert.match(cards[3].description, /<@502>（quiet）[^]*没见过这位成员/);
 	assert.match(cards[0].description, /目前人数\*\*：4/);
 	assert.match(cards[1].description, /ann → ann\\_2/);
 	assert.match(cards[2].description, /身分组\*\*：<@&300>/);

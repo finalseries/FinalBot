@@ -7,7 +7,7 @@ import type { Category } from './store.ts';
 // Turns an entry of Discord's audit log into a card. The audit log says who did it and why, which the plain
 // gateway events don't.
 
-type Entry = import('discord.js').GuildAuditLogsEntry<any, any, any>;
+type Entry = import('discord.js').GuildAuditLogsEntry;
 type Change = { key: string; old?: Json; new?: Json };
 
 const ACTIONS: Record<number, [Category, string, keyof typeof COLORS]> = {
