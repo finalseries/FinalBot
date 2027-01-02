@@ -44,8 +44,11 @@ function onMessage(message: import('discord.js').Message) {
 	// Threads count for the channel they belong to.
 	const channel = message.channel.isThread() ? message.channel.parent : message.channel;
 	if (!channel) return;
-	collector.message(message.guildId, channel.id, message.author.id);
-	noteChannel(channel);
+	// A room is gone once it's empty: what was written there counts for its hub, like the voice time.
+	const channelId = hubOfRoom(channel.id) ?? channel.id;
+	collector.message(message.guildId, channelId, message.author.id);
+	const counted = channel.guild.channels.cache.get(channelId);
+	if (counted) noteChannel(counted);
 	const { author, member } = message;
 	collector.user(message.guildId, author.id, member?.displayName ?? author.displayName, (member ?? author).displayAvatarURL({ size: 64 }));
 }

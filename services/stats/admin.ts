@@ -4,6 +4,7 @@ const { VOICE }: import('./collector.ts').Api = require('./collector.ts');
 const { COUNTER_KINDS, createCounter, formatCount }: import('./counters.ts').Api = require('./counters.ts');
 const { unavailable }: import('./replies.ts').Api = require('./replies.ts');
 const { roleProblem }: import('./roles.ts').Api = require('./roles.ts');
+const { hubOfRoom }: import('../voiceHubs.ts').Api = require('../voiceHubs.ts');
 const { LimitError, getStore }: import('./store.ts').Api = require('./store.ts');
 const tracker: import('./tracker.ts').Api = require('./tracker.ts');
 import type { GuildConfig, RoleConfig } from './store.ts';
@@ -67,7 +68,9 @@ async function setVoice(interaction: GuildInteraction) {
 }
 
 async function setIgnored(interaction: GuildInteraction, command: string) {
-	const { id } = interaction.options.getChannel('channel', true);
+	const picked = interaction.options.getChannel('channel', true).id;
+	// A room's numbers are kept with its hub.
+	const id = hubOfRoom(picked) ?? picked;
 	const others = getStore().guildConfig(interaction.guildId)!.ignoredChannels.filter((channelId) => channelId !== id);
 	return describe(getStore().ignore(interaction.guildId, { channels: command === 'add' ? [...others, id] : others }));
 }

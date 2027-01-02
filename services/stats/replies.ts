@@ -4,6 +4,7 @@ const { drawDailyChart }: import('./chart.ts').Api = require('./chart.ts');
 const { formatCount }: import('./counters.ts').Api = require('./counters.ts');
 const { getStore }: import('./store.ts').Api = require('./store.ts');
 const tracker: import('./tracker.ts').Api = require('./tracker.ts');
+const { hubOfRoom }: import('../voiceHubs.ts').Api = require('../voiceHubs.ts');
 import type { TopKind } from './store.ts';
 
 
@@ -135,9 +136,12 @@ async function replyUser(interaction: GuildInteraction, days: number) {
 	return interaction.editReply({ embeds: [embed], files: [chartFile(data)], allowedMentions: NO_PINGS });
 }
 
+// Where the numbers of that channel are kept: a thread's with its channel, a room's with its hub.
 function pickedChannel(interaction: GuildInteraction) {
 	const picked = interaction.options.getChannel('channel') ?? interaction.channel;
-	return picked?.isThread() ? picked.parent : picked;
+	const channel = picked?.isThread() ? picked.parent : picked;
+	const hubId = channel && hubOfRoom(channel.id);
+	return (hubId && interaction.guild.channels.cache.get(hubId) as typeof channel) || channel;
 }
 
 async function replyChannel(interaction: GuildInteraction, days: number) {

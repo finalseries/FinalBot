@@ -23,6 +23,7 @@ const admin = require('../services/stats/admin.ts');
 const counters = require('../services/stats/counters.ts');
 const roles = require('../services/stats/roles.ts');
 const { getStore } = require('../services/stats/store.ts');
+const { setupVoiceHubs } = require('../services/voiceHubs.ts');
 
 after(() => {
 	getStore().close();
@@ -128,6 +129,41 @@ test('messages are counted without bots, system messages or content', async () =
 	const file = fs.readdirSync(process.env.DATA_DIR).map((name) => fs.readFileSync(path.join(process.env.DATA_DIR, name), 'latin1')).join('');
 	assert.ok(file.includes('general'));
 	assert.doesNotMatch(file, /secret words|Hidden/);
+});
+
+test('a voice room counts for its hub: messages, voice, /stats channel and ignoring', async () => {
+	const HUB = '200000000000000005';
+	const ROOM = '200000000000000006';
+	fs.writeFileSync(path.join(process.env.DATA_DIR, 'voice-hubs.json'), JSON.stringify({ hubs: { [HUB]: G }, rooms: { [ROOM]: G }, roomHubs: { [ROOM]: HUB } }));
+	setupVoiceHubs(new EventEmitter());
+	const guild = fakeGuild();
+	for (const [id, name] of [[HUB, 'hub'], [ROOM, 'room of Ann']]) guild.channels.cache.set(id, { ...guild.channels.cache.get(TEXT), id, name });
+	const client = new EventEmitter();
+	client.guilds = { cache: new Collection([[G, guild]]), fetch: async () => guild };
+	guild.client = client;
+	const { tick } = tracker.startTracking(client);
+	await tick();
+
+	const room = guild.channels.cache.get(ROOM);
+	for (const channel of [room, { isThread: () => true, parent: room }]) {
+		client.emit(Events.MessageCreate, {
+			guildId: G, inGuild: () => true, system: false, webhookId: null, member: null, channel,
+			author: { id: ANN, bot: false, displayName: 'Ann', displayAvatarURL: () => null },
+		});
+	}
+	await new Promise((resolve) => setImmediate(resolve));
+	await tick();
+	assert.deepEqual(getStore().top(G, 'message_channels', 7, 10), [{ id: HUB, name: 'hub', public: true, value: 2 }]);
+
+	const asked = fakeInteraction(guild, { sub: 'channel', options: { channel: room } });
+	await replies.executeStats(asked);
+	const embed = asked.sent.at(-1)[1].embeds[0].toJSON();
+	assert.equal(embed.title, '#hub 的统计');
+	assert.match(embed.fields[0].value, /^2 则/);
+
+	await admin.executeStatsAdmin(fakeInteraction(guild, { group: 'ignore', sub: 'add', options: { channel: room } }));
+	assert.deepEqual(getStore().guildConfig(G).ignoredChannels, [HUB]);
+	assert.equal(getStore().overview(G, 7).messages, 0);
 });
 
 test('a disk that refuses once loses nothing', async (t) => {
