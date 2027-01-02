@@ -5,6 +5,9 @@ import { Notice } from '@/components/states';
 import type { Me } from '@/lib/api';
 import { useTitle } from '@/lib/title';
 
+// Start the first screen without waiting for an observer callback.
+const EAGER_ICONS = 10;
+
 export function Servers({ me }: { me: Me }) {
 	useTitle('选择服务器');
 	return (
@@ -13,10 +16,10 @@ export function Servers({ me }: { me: Me }) {
 			{me.guilds.length
 				? (
 					<ul className="flex flex-col gap-2">
-						{me.guilds.map((guild) => (
+						{me.guilds.map((guild, index) => (
 							<li key={guild.id}>
 								<Link to={`/servers/${guild.id}`} className="group flex items-center gap-3 rounded-xl bg-card p-3 ring-1 ring-foreground/10 transition-colors outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring">
-									<GuildIcon guild={guild} size="lg" />
+									<GuildIcon guild={guild} size="lg" lazy={index >= EAGER_ICONS} />
 									<span className="min-w-0 flex-1 truncate font-medium">{guild.name}</span>
 									<ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" aria-hidden />
 								</Link>
