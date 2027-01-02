@@ -43,9 +43,11 @@ async function start(t, options = {}) {
 		if (options.broken) throw new Error('database is locked');
 		return answer;
 	};
+	const enabled = ['1', '3', '9'];
 	const store = options.store ?? {
 		timezoneName: '台北时间',
-		enabledGuilds: () => ['1', '3', '9'],
+		enabledGuilds: () => enabled,
+		isEnabled: (id) => enabled.includes(id),
 		overview: read('overview', { messages: 1 }),
 		heatmap: read('heatmap', { messages: [] }),
 		top: read('top', [{ id: 'c1', name: 'general', public: true, value: 5 }, { id: 'c2', name: 'secret-plans', public: false, value: 3 }]),
@@ -203,6 +205,73 @@ function keyStore(t) {
 }
 const PAGE = { 'x-finalbot': '1', 'content-type': 'application/json' };
 
+test('single-server requests check the current setting after Discord responds, even with cached numbers', async (t) => {
+	const store = keyStore(t);
+	const list = t.mock.method(store, 'enabledGuilds');
+	const guild = { id: '1', name: 'Mine', icon: null, seesAll: true };
+	const guilds = t.mock.fn(async () => {
+		await new Promise((resolve) => setImmediate(resolve));
+		store.turnOff('1');
+		return [guild];
+	});
+	const { get } = await start(t, { store, discord: { guilds } });
+	const { cookie } = await signIn(get);
+	const overview = () => get('/api/guilds/1/overview', cookie);
+	const me = async () => (await (await get('/api/me', cookie)).json()).guilds;
+	assert.equal((await overview()).status, 404);
+	store.turnOn('1');
+	assert.deepEqual(await me(), [{ id: '1', name: 'Mine', icon: null }]);
+	assert.equal((await overview()).status, 200);
+	store.turnOff('1');
+	assert.equal((await overview()).status, 404);
+	assert.deepEqual(await me(), []);
+	assert.equal(guilds.mock.callCount(), 1);
+	assert.equal(list.mock.callCount(), 0);
+});
+
+test('a small installation lists many managed servers in Discord order with one query', async (t) => {
+	const store = keyStore(t);
+	store.turnOn('9');
+	const list = t.mock.method(store, 'enabledGuilds');
+	const check = t.mock.method(store, 'isEnabled');
+	const guilds = async () => Array.from({ length: 200 }, (_, i) => ({ id: String(200 - i), name: 'Mine', icon: null, seesAll: true }));
+	const { get } = await start(t, { store, discord: { guilds } });
+	const { cookie } = await signIn(get);
+	const me = await (await get('/api/me', cookie)).json();
+	assert.deepEqual(me.guilds.map(({ id }) => id), ['9', '1']);
+	assert.equal(list.mock.callCount(), 1);
+	assert.equal(check.mock.callCount(), 0);
+});
+
+test('numbers expire after 30 seconds and Discord access after five minutes, with failed lookups retried', async (t) => {
+	t.mock.method(console, 'warn', () => undefined);
+	const startTime = Date.now();
+	let now = startTime;
+	t.mock.method(Date, 'now', () => now);
+	const guilds = t.mock.fn(async () => [{ id: '1', name: 'Mine', icon: null, seesAll: true }]);
+	const { get, calls } = await start(t, { discord: { guilds } });
+	const { cookie } = await signIn(get);
+	const read = () => get('/api/guilds/1/overview', cookie);
+	assert.equal((await read()).status, 200);
+	now += 30000 - 1;
+	assert.equal((await read()).status, 200);
+	assert.equal(calls.length, 1);
+	now++;
+	assert.equal((await read()).status, 200);
+	assert.equal(calls.length, 2);
+	guilds.mock.mockImplementationOnce(async () => { throw new Error('offline'); });
+	now = startTime + 5 * 60 * 1000 - 1;
+	assert.equal((await read()).status, 200);
+	now++;
+	const down = await read();
+	assert.equal(down.status, 502);
+	assert.deepEqual(down.headers.getSetCookie(), []);
+	guilds.mock.mockImplementationOnce(async () => { throw new SignedOut('revoked'); });
+	const revoked = await read();
+	assert.equal(revoked.status, 401);
+	assert.match(revoked.headers.getSetCookie()[0], /^finalbot_session=;/);
+});
+
 test('API keys: made once, listed without the key, and removed', async (t) => {
 	t.mock.method(console, 'log', () => undefined);
 	const store = keyStore(t);
@@ -210,6 +279,7 @@ test('API keys: made once, listed without the key, and removed', async (t) => {
 	const { cookie } = await signIn(get);
 	const make = (name, id = '1') => get(`/api/guilds/${id}/keys`, cookie, { method: 'POST', headers: { ...PAGE, cookie }, body: JSON.stringify({ name }) });
 	assert.equal((await (await get('/api/me', cookie)).json()).apiReady, true);
+	const list = t.mock.method(store, 'enabledGuilds');
 
 	const made = await make('  My   site ');
 	assert.equal(made.status, 201);
@@ -237,6 +307,7 @@ test('API keys: made once, listed without the key, and removed', async (t) => {
 		assert.equal(removed.status, 200);
 		assert.equal(store.apiKeyGuild(token), null);
 	}
+	assert.equal(list.mock.callCount(), 0);
 });
 
 test('API keys: only from this page, signed in, with the permission right now', async (t) => {
