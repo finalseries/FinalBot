@@ -58,7 +58,7 @@ function sampleLog() {
 	const entries: [number, Category, string, keyof typeof COLORS, string, string?][] = [
 		[2, 'messages', '删除讯息', 'removed', lines([
 			['作者', person(FISH.id, FISH)], ['频道', place(CHAT)], ['发送时间', when(clock - 5 * 60_000)], ['删除者', person(MOON.id, MOON)], ['附件', 'screenshot.png'],
-			['原文', `\n${quote('有人要一起看新番吗？\n我先占 <#' + LOBBY.id + '>，八点开始', 400)}`],
+			['原文', `\n${quote('有人要一起看新番吗？\n我先占 <#' + LOBBY.id + '>，八点开始 <t:99999999999999:f>', 400)}`],
 		])],
 		[9, 'messages', '编辑讯息', 'changed', lines([
 			['作者', person(KIRA.id, KIRA)], ['频道', place(CHAT)], ['讯息', `https://discord.com/channels/${GUILDS[1].id}/${CHAT.id}/400000000000000001`],

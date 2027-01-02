@@ -72,7 +72,8 @@ function createServerLog({ store, directory, timeZone }: { store: LogStore; dire
 	async function change(guild: ManagedGuild, user: DiscordUser, body: Json) {
 		const { categories, channelId, ignore, on, keepDays } = body ?? {};
 		const { channels } = await look(guild.id, user.id);
-		const chosen = channels.find(({ id, visible }) => visible && id === (channelId ?? ignore));
+		const wanted = categories === undefined ? ignore : channelId;
+		const chosen = channels.find(({ id, visible }) => visible && id === wanted);
 		let row: [string, string];
 		if (categories !== undefined) {
 			if (!Array.isArray(categories) || !categories.length || !categories.every((one) => ALL_CATEGORIES.includes(one))) throw badRequest();

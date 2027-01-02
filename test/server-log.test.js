@@ -355,6 +355,9 @@ test('entries are kept only for a server that wants it, found again, and gone af
 	// Out of reach at once, whenever the bot cleans up.
 	assert.deepEqual(texts({}), ['见附件', '100% s']);
 	assert.equal(store.prune(), 1);
+	now += DAY;
+	assert.equal(store.file(GUILD, newest.id), null);
+	now -= DAY;
 	store.setKeepDays(GUILD, 7);
 	store.setKeepDays(GUILD, 90);
 	assert.deepEqual(texts({}), []);
@@ -366,13 +369,14 @@ test('entries are kept only for a server that wants it, found again, and gone af
 });
 
 test('the bot keeps what it posts, with names, and says where it is and what it sees', async () => {
-	const { store, write, remove, flush, packet } = open();
+	const { client, store, write, remove, flush, packet } = open();
 	assert.deepEqual(store.guilds(), [GUILD]);
 	assert.deepEqual(store.sees(), { content: true, members: true });
 	remove(write('not kept'));
 	await flush();
 	store.setKeepDays(GUILD, 7);
-	remove(write(`see <#${LOG}> or <@&${ROLE}>`));
+	client.guilds._add({ id: '900', name: 'Elsewhere', roles: [], members: [], channels: [{ id: '901', type: ChannelType.GuildText, name: 'secret plans' }] });
+	remove(write(`see <#${LOG}> or <@&${ROLE}>, not <#901>`));
 	await flush();
 	const entries = store.entries(GUILD, { limit: 10 });
 	assert.equal(entries.length, 1);

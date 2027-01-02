@@ -27,7 +27,7 @@ const PAGES = [
 	{ name: 'voice', url: `${BUSY}/voice`, text: 'moonlight' },
 	{ name: 'api', url: `${BUSY}/api`, text: '还没有密钥' },
 	{ name: 'empty', url: EMPTY, text: '这段时间没有记录' },
-	{ name: 'log', url: `${ANIME}/log`, text: '更早的记录', also: ['有人要一起看新番吗', 'Kira 的频道'] },
+	{ name: 'log', url: `${ANIME}/log`, text: '更早的记录', also: ['<t:99999999999999:f>', 'Kira 的频道'] },
 	{ name: 'log-settings', url: `${ANIME}/log/settings`, text: '不记录的频道', also: ['这个 bot 没有开启成员事件'] },
 	{ name: 'log-not-admin', url: `${BUSY}/log`, text: '只有拥有者和管理员能看记录' },
 	{ name: 'log-off', url: LOG_ONLY, text: '网页上还没有保存记录' },

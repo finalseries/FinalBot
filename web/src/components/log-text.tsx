@@ -26,6 +26,8 @@ function rowsOf(text: string) {
 }
 
 const MARKUP = /<(@&|@|#)(\d+)>(?:（((?:\\.|[^）\\])*)）)?|<t:(\d+):(\w)>|(https:\/\/discord\.com\/channels\/[\d/]+)|\\([^A-Za-z0-9\s])/g;
+// The last moment a Date can hold.
+const MAX_TIME = 8.64e15;
 const unescape = (text: string) => text.replace(/\\([^A-Za-z0-9\s])/g, '$1');
 
 // written: as somebody typed it, where a backslash is just a backslash.
@@ -48,7 +50,9 @@ function Marked({ text, names, onPerson, written = false }: { text: string; name
 				: <span key={key}><span className="font-medium">{kind === '#' ? '#' : '@'}{name}</span>{more}</span>);
 		}
 		else if (seconds) {
-			parts.push(style === 'R' ? formatAgo(Number(seconds) * 1000) : clock.moment(Number(seconds) * 1000));
+			const at = Number(seconds) * 1000;
+			// Anybody can write a time that no calendar has.
+			parts.push(at > MAX_TIME ? all : style === 'R' ? formatAgo(at) : clock.moment(at));
 		}
 		else if (url) {
 			parts.push(<a key={key} href={url} target="_blank" rel="noreferrer" className="underline underline-offset-4">在 Discord 打开</a>);

@@ -1,4 +1,4 @@
-const { MessageFlags, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
+const { ChannelType, MessageFlags, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
 const { missingToPost }: import('./permissions.ts').Api = require('./permissions.ts');
 const { ALL_CATEGORIES, CATEGORIES, getStore }: import('./store.ts').Api = require('./store.ts');
 const { readsContent, seesMembers }: import('./tracker.ts').Api = require('./tracker.ts');
@@ -27,7 +27,7 @@ const names = (categories: Category[]) => categories.map((category) => CATEGORIE
 function turnOn(interaction: GuildInteraction) {
 	const { guild } = interaction;
 	const channel = (interaction.options.getChannel('channel') ?? interaction.channel) as import('discord.js').GuildBasedChannel | null;
-	if (!channel?.isTextBased() || channel.isThread() || channel.isVoiceBased()) return '请用 channel 选一个文字频道。';
+	if (channel?.type !== ChannelType.GuildText) return '请用 channel 选一个文字频道。';
 	const missing = missingToPost(channel.permissionsFor(guild.members.me!).bitfield);
 	if (missing.length) return `没有开启：bot 在 <#${channel.id}> 缺少权限：${missing.join('、')}。`;
 	const categories = chosen(interaction);

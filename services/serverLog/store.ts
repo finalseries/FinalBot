@@ -70,6 +70,8 @@ function createLogStore(file: string, { now = Date.now }: { now?: () => number }
 	one('PRAGMA secure_delete = ON');
 
 	const keepDays = (guildId: string): number => one('SELECT days FROM keep WHERE guild_id = ?', guildId)?.days ?? 0;
+	// Older ones don't count any more, whether or not the bot cleaned up already.
+	const oldest = (guildId: string) => now() - keepDays(guildId) * DAY_MS;
 	// Everything past its days, or of a server that no longer keeps any.
 	const prune = () => run('DELETE FROM entry WHERE NOT EXISTS (SELECT 1 FROM keep WHERE keep.guild_id = entry.guild_id AND entry.at >= ? - keep.days * ?)', now(), DAY_MS);
 
@@ -154,10 +156,10 @@ function createLogStore(file: string, { now = Date.now }: { now?: () => number }
 				WHERE guild_id = ? AND id < ? AND at >= ? AND at < ? AND (? IS NULL OR category = ?)
 					AND (title LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\' OR text LIKE ? ESCAPE '\\' OR names LIKE ? ESCAPE '\\' OR file LIKE ? ESCAPE '\\')
 				ORDER BY id DESC LIMIT ?`,
-			guildId, before, Math.max(from, now() - keepDays(guildId) * DAY_MS), to, category ?? null, category ?? null, plain, plain, escaped, plain, plain, limit)
+			guildId, before, Math.max(from, oldest(guildId)), to, category ?? null, category ?? null, plain, plain, escaped, plain, plain, limit)
 				.map(({ has_file: hasFile, names, ...row }) => ({ ...row, names: JSON.parse(names), hasFile: Boolean(hasFile) }) as Entry);
 		},
-		file: (guildId: string, id: number): string | null => one('SELECT file FROM entry WHERE guild_id = ? AND id = ?', guildId, id)?.file ?? null,
+		file: (guildId: string, id: number): string | null => one('SELECT file FROM entry WHERE guild_id = ? AND id = ? AND at >= ?', guildId, id, oldest(guildId))?.file ?? null,
 		close,
 	};
 }

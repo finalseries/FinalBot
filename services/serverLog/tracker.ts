@@ -122,7 +122,9 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 		const guild = client.guilds.cache.get(guildId);
 		const names: Record<string, string> = {};
 		for (const [, kind, id] of text.matchAll(/<(@&|@|#)(\d+)>/g)) {
-			const name = kind === '#' ? client.channels.cache.get(id) as Json
+			const channel = client.channels.cache.get(id) as Json;
+			// Somebody can write the id of a channel in another server: its name is none of this one's business.
+			const name = kind === '#' ? channel?.guildId === guildId && channel
 				: kind === '@&' ? guild?.roles.cache.get(id)
 					: guild?.members.cache.get(id) ?? client.users.cache.get(id);
 			if (name) names[id] = name.displayName ?? name.name;

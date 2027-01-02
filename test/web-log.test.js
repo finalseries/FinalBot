@@ -104,6 +104,8 @@ test('a manager changes where things are logged, only to a channel they see and 
 		[{ categories: ['messages'], channelId: MUTE }, 409, 'missingPermissions'],
 		[{ ignore: LOG, on: true }, 400, 'badRequest'],
 		[{ ignore: CHAT }, 400, 'badRequest'],
+		// A channel that is fine doesn't vouch for another one.
+		[{ ignore: LOG, on: true, channelId: CHAT }, 400, 'badRequest'],
 		[{ keepDays: 30 }, 403, 'adminsOnly'],
 		[{}, 403, 'adminsOnly'],
 	]) assert.deepEqual(await change(MANAGER, body), { status, body: { error } }, JSON.stringify(body));
