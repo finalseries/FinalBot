@@ -454,19 +454,35 @@ function createStore(file: string, { now = Date.now, timeZone }: { now?: () => n
 	// Per role: who earned it and doesn't have it from the bot yet, and who no longer qualifies.
 	function roleChanges(guildId: string) {
 		const guild = configOf(guildId);
-		return guild.roles.map(({ roleId, metric, threshold, days, permanent }) => {
+		const groups = new Map<string, { scope: Counts; rules: { index: number; least: number }[] }>();
+		const changes = guild.roles.map(({ roleId, metric, threshold, days }, index) => {
 			const { start, end } = period(days);
-			const rows = metric === 'messages'
-				? ranking('user_id', ['message', guild, start, end], { least: threshold })
-				: ranking('user_id', ['voice', guild, start, end], { least: threshold * 60 });
-			const earned = new Set(rows.map(({ id }) => id));
-			const granted = new Set(grantedTo(guildId, roleId));
-			return {
-				roleId,
-				add: [...earned].filter((id) => !granted.has(id)),
-				remove: permanent ? [] : [...granted].filter((id) => !earned.has(id)),
-			};
+			const key = `${metric}:${start}:${end}`;
+			let group = groups.get(key);
+			if (!group) {
+				const table = metric === 'messages' ? 'message' : 'voice';
+				group = { scope: [table, guild, start, end], rules: [] };
+				groups.set(key, group);
+			}
+			group.rules.push({ index, least: metric === 'messages' ? threshold : threshold * 60 });
+			return { roleId, add: [] as string[], remove: [] as string[] };
 		});
+
+		// Keep one ranking at a time. Totals descend, so each rule can stop at the first miss.
+		for (const { scope, rules } of groups.values()) {
+			const minimum = Math.min(...rules.map((rule) => rule.least));
+			const rows = ranking('user_id', scope, { least: minimum });
+			for (const { index, least } of rules) {
+				const change = changes[index];
+				const granted = new Set(grantedTo(guildId, change.roleId));
+				for (const { id, total: amount } of rows) {
+					if (amount < least) break;
+					if (!granted.delete(id)) change.add.push(id);
+				}
+				if (!guild.roles[index].permanent) change.remove = [...granted];
+			}
+		}
+		return changes;
 	}
 
 	function saveGrants(guildId: string, roleId: string, { granted, removed }: { granted: string[]; removed: string[] }) {
