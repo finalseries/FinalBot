@@ -1,8 +1,10 @@
 import type { OnStage } from '../types.ts';
 const { imageExtension }: import('./download.ts').Api = require('./download.ts');
+const { EmptyFileError }: import('./video.ts').Api = require('./video.ts');
 const { mediaLog }: import('../mediaLog.ts').Api = require('../mediaLog.ts');
 const fs: typeof import('node:fs/promises') = require('node:fs/promises');
 const path: typeof import('node:path') = require('node:path');
+const { pipeline }: typeof import('node:stream/promises') = require('node:stream/promises');
 
 // Facebook and Instagram serve link-preview (Open Graph) data to known crawlers without a login.
 // That gives the author, post text and cover image, but never the video file itself.
@@ -49,6 +51,27 @@ async function fetchOpenGraph(url: string) {
 	return meta;
 }
 
+// Fetch decodes the body, but Content-Length still describes the encoded bytes.
+function declaredImageExceedsLimit(headers: Headers, maxBytes: number) {
+	const encoding = headers.get('content-encoding')?.toLowerCase();
+	if ((encoding && encoding !== 'identity') || headers.has('transfer-encoding')) return false;
+	const length = headers.get('content-length') ?? '';
+	if (!/^\d+$/.test(length)) return false;
+	const bytes = Number(length);
+	return Number.isSafeInteger(bytes) && bytes > maxBytes;
+}
+
+// Exiting the loop early cancels the stream, even if the length was missing or wrong.
+async function* imageChunks(body: ReadableStream<Uint8Array>, name: string, maxBytes: number) {
+	let size = 0;
+	for await (const chunk of body) {
+		size += chunk.byteLength;
+		if (size > maxBytes) throw new Error('Image exceeds the upload limit');
+		yield chunk;
+	}
+	if (!size) throw new EmptyFileError(`${name} is 0 bytes`);
+}
+
 // Downloads og:image into dir, but only from hosts matching allowedUrlPattern (the site's own CDN),
 // so a page can't make the bot fetch arbitrary URLs.
 async function downloadImage(imageUrl: string, allowedUrlPattern: RegExp, dir: string, maxBytes: number) {
@@ -60,17 +83,33 @@ async function downloadImage(imageUrl: string, allowedUrlPattern: RegExp, dir: s
 	const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim();
 	const extension = imageExtension(contentType);
 	if (!response.ok || !extension) {
+		await response.body?.cancel().catch(() => undefined);
 		throw new Error(`Image request returned HTTP ${response.status} (${contentType || 'no type'})`);
-	}
-
-	const buffer = Buffer.from(await response.arrayBuffer());
-	if (buffer.length > maxBytes) {
-		throw new Error('Image exceeds the upload limit');
 	}
 
 	const name = `image.${extension}`;
 	const filePath = path.join(dir, name);
-	await fs.writeFile(filePath, buffer);
+	if (!response.body) throw new EmptyFileError(`${name} is 0 bytes`);
+	if (declaredImageExceedsLimit(response.headers, maxBytes)) {
+		await response.body.cancel().catch(() => undefined);
+		throw new Error('Image exceeds the upload limit');
+	}
+
+	const body = response.body;
+	const file = await fs.open(filePath, 'wx').catch(async (error) => {
+		await body.cancel().catch(() => undefined);
+		throw error;
+	});
+	try {
+		// Batch small chunks without buffering the entire image.
+		const output = file.createWriteStream({ highWaterMark: 1024 * 1024 });
+		await pipeline(imageChunks(body, name, maxBytes), output);
+	}
+	catch (error) {
+		await file.close();
+		await fs.rm(filePath, { force: true });
+		throw error;
+	}
 	return { path: filePath, name };
 }
 
