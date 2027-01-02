@@ -126,12 +126,15 @@ function permissionRows(changes: Change[]): [string, string][] {
 	});
 }
 
+const isOverwrite = ({ action }: Entry) => [Event.ChannelOverwriteCreate, Event.ChannelOverwriteUpdate, Event.ChannelOverwriteDelete].includes(action as number);
+
 function changeRows(entry: Entry, guild: Guild): [string, string][] {
 	const updates = entry.actionType === 'Update';
 	const rows = (entry.changes as Change[])
 		// What something was made with is mostly defaults: only the settings that have a name are worth a line.
 		.filter(({ key }) => !SKIPPED.has(key) && (updates || (key in LABELS && key !== 'name')))
-		.filter(({ key }) => key !== 'type' || entry.targetType === 'Channel')
+		// Of a channel permission it says whether it is for a role or a member.
+		.filter(({ key }) => key !== 'type' || (entry.targetType === 'Channel' && !isOverwrite(entry)))
 		.map((change): [string, string] => {
 			const label = LABELS[change.key] ?? change.key;
 			if (change.key.endsWith('_hash')) return [label, change.new ? '已更换' : '已移除'];
@@ -162,10 +165,10 @@ function describeTarget({ action, actionType, targetType, targetId, target, chan
 function extraRows(entry: Entry, guild: Guild): [string, string | false][] {
 	const extra = entry.extra as Json;
 	if (!extra) return [];
-	const overwrite = [Event.ChannelOverwriteCreate, Event.ChannelOverwriteUpdate, Event.ChannelOverwriteDelete].includes(entry.action as number);
-	if (overwrite) {
+	if (isOverwrite(entry)) {
+		// A member; or only the id and the type of one discord.js doesn't know.
 		const isMember = Number(extra.type) === 1 || Boolean(extra.user);
-		return [['权限给谁', isMember ? person(extra.id, extra.user) : role(extra, !guild.roles.cache.has(extra.id))]];
+		return [['权限给谁', isMember ? person(extra.id, extra.user ?? guild.client.users.cache.get(extra.id)) : role(extra, !guild.roles.cache.has(extra.id))]];
 	}
 	return [
 		['频道', Boolean(extra.channel?.id) && place(extra.channel)],

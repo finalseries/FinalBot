@@ -40,6 +40,8 @@ const seesMembers = (client: Client) => client.options.intents.has(GatewayIntent
 const AUDIT_DELAY_MS = 1500;
 // Discord adds later deletions to an entry it already made, for a while.
 const DELETION_MS = 60 * 60 * 1000;
+// An entry that waited longer than this for its event belongs to one the bot missed.
+const CLAIM_MS = 10 * 1000;
 // An edit is only recognised by its time when the bot did not see the message before.
 const FRESH_EDIT_MS = 10 * 1000;
 const QUOTE = 3600;
@@ -55,6 +57,7 @@ interface Deletion {
 	executorId: string | null;
 	count: number;
 	claimed: number;
+	// When count last grew.
 	at: number;
 }
 
@@ -138,13 +141,19 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 	// somebody other than the author. authorId undefined: the bot never saw the message.
 	async function claimDeletion(guild: Guild, channelId: string, authorId: string | null | undefined) {
 		await new Promise((resolve) => setTimeout(resolve, auditDelayMs));
-		const open = () => candidates.filter(({ count, claimed }) => count > claimed);
+		const isFresh = ({ at }: Deletion) => at > Date.now() - CLAIM_MS;
+		const open = () => candidates.filter((entry) => entry.count > entry.claimed && isFresh(entry));
 		const candidates = deletions.filter((entry) => entry.guildId === guild.id && entry.channelId === channelId
 			&& (authorId === undefined ? entry.authorId !== null : entry.authorId === authorId));
 		if (candidates.length && !open().length && authorId !== null) {
 			// The bot isn't told when a deletion is added to an entry it already has.
 			const { entries } = await guild.fetchAuditLogs({ type: AuditLogEvent.MessageDelete, limit: 50 });
-			for (const entry of candidates) entry.count = Math.max(entry.count, entries.get(entry.id)?.extra.count ?? 0);
+			for (const entry of candidates) {
+				const count = entries.get(entry.id)?.extra.count ?? 0;
+				if (count <= entry.count) continue;
+				if (!isFresh(entry)) entry.claimed = entry.count;
+				Object.assign(entry, { count, at: Date.now() });
+			}
 		}
 		const found = open();
 		// More than one entry fits a message the bot never saw: better no name than the wrong one.
@@ -163,9 +172,9 @@ function startServerLog(client: import('discord.js').Client<true>, { store = get
 	async function onMessageDelete(message: Message) {
 		const { guild, author, channel } = message;
 		if (!guild || !store.channelFor(guild.id, 'messages') || isIgnored(guild.id, channel)) return;
-		if (!message.partial && (message.author.bot || message.system)) return;
+		// A bot's message takes its entry too, or the next message the bot never saw would get it.
 		const deletion = await findDeletion(guild, message.channelId, author?.id);
-		if (deletion?.executorId === me) return;
+		if (deletion?.executorId === me || (!message.partial && (message.author.bot || message.system))) return;
 		const authorId = author?.id ?? deletion?.authorId;
 		const text = messageText(message);
 		const missing = message.partial ? '（bot 没见过这则讯息，不知道原文）' : content ? '' : '（bot 没有开启读取讯息内容）';

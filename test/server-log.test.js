@@ -133,6 +133,28 @@ test('a message from before the start is logged without its text, with the autho
 	assert.match(card.description, /没见过这则讯息/);
 });
 
+test('an old entry or one for a bot is not taken for the deletion of a message the bot never saw', async (t) => {
+	const bot = open();
+	const unseen = () => bot.remove({ id: snowflake(), channel_id: CHAT });
+	bot.remove(bot.write('progress', { author: BOT }));
+	bot.audit(AuditLogEvent.MessageDelete, { target_id: BOT, options: { channel_id: CHAT, count: '1' } });
+	assert.deepEqual(await bot.cards(), []);
+	unseen();
+	assert.doesNotMatch((await bot.cards())[0].description, /作者|删除者/);
+
+	// The event for this one never came.
+	const entry = bot.audit(AuditLogEvent.MessageDelete, { target_id: ANN, options: { channel_id: CHAT, count: '1' } });
+	const { now } = Date;
+	t.mock.method(Date, 'now', () => now() + 60_000);
+	unseen();
+	assert.doesNotMatch((await bot.cards())[0].description, /作者|删除者/);
+	entry.options.count = '2';
+	unseen();
+	assert.match((await bot.cards())[0].description, /作者\*\*：<@500>[^]*删除者\*\*：<@501>/);
+	unseen();
+	assert.doesNotMatch((await bot.cards())[0].description, /作者|删除者/);
+});
+
 test('bots, and whatever this bot deletes, are left out', async () => {
 	const bot = open();
 	bot.remove(bot.write('progress', { author: BOT }));
@@ -221,6 +243,12 @@ test('the audit log: who did what to whom, and why', async () => {
 	assert.match(await describe(AuditLogEvent.RoleUpdate, { target_id: ROLE, changes: [{ key: 'permissions', old_value: '2', new_value: '4' }] }), /对象\*\*：<@&300>\n[^]*加上权限\*\*：BanMembers\n\*\*拿掉权限\*\*：KickMembers/);
 	assert.match(await describe(AuditLogEvent.ChannelDelete, { target_id: '999', changes: [{ key: 'name', old_value: 'gone' }, { key: 'type', old_value: 0 }] }), /^删除频道\n\*\*对象\*\*：<#999>（gone）[^]*类型\*\*：文字/);
 	assert.match(await describe(AuditLogEvent.ChannelOverwriteUpdate, { target_id: CHAT, options: { type: '0', id: ROLE, role_name: 'Helpers' }, changes: [{ key: 'deny', old_value: '0', new_value: '2048' }] }), /权限给谁\*\*：<@&300>\n[^]*改成禁止\*\*：SendMessages/);
+	// Whether it is for a role or a member isn't the channel's own type.
+	const made = await describe(AuditLogEvent.ChannelOverwriteCreate, { target_id: '210', options: { type: '1', id: MOD }, changes: [{ key: 'type', new_value: 1 }, { key: 'allow', new_value: '1024' }] });
+	assert.match(made, /权限给谁\*\*：<@501>（mod）\n\*\*改成允许\*\*：ViewChannel$/);
+	// Nobody discord.js knows as a member here.
+	bot.client.guilds.cache.get(GUILD).members.cache.delete(MOD);
+	assert.match(await describe(AuditLogEvent.ChannelOverwriteDelete, { target_id: CHAT, options: { type: '1', id: MOD }, changes: [{ key: 'type', old_value: 1 }] }), /权限给谁\*\*：<@501>（mod）$/);
 	assert.match(await describe(AuditLogEvent.MemberMove, { options: { channel_id: '211', count: '2' } }), /频道\*\*：<#211>\n\*\*人数\*\*：2/);
 	assert.match(await describe(AuditLogEvent.InviteCreate, { changes: [{ key: 'code', new_value: 'abc' }, { key: 'max_age', new_value: 0 }] }), /对象\*\*：abc/);
 	assert.match(await describe(AuditLogEvent.MessagePin, { target_id: ANN, options: { channel_id: CHAT, message_id: '7' } }), /channels\/100\/201\/7/);
