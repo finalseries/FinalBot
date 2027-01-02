@@ -91,6 +91,8 @@ function createServerLog({ store, directory, timeZone }: { store: LogStore; dire
 			const ignored = store.ignored(guild.id);
 			// Nothing to do. What is taken off the list must have been on it: the name goes into the log.
 			if (ignored.includes(ignore) === on) return;
+			// Or messages of a channel they can't see would be posted where they can.
+			if (!on && !chosen && !guild.seesAll) throw adminsOnly();
 			if (on && ignored.length >= MAX_IGNORED) throw new Refused(409, 'tooMany');
 			store.setIgnored(guild.id, ignore, on);
 			row = [on ? '不再记录' : '重新记录', `<#${ignore}>`];

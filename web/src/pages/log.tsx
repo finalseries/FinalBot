@@ -129,13 +129,11 @@ function useSummary(entry: LogEntry) {
 	const { moment } = useClock();
 	const rows = rowsOf(entry);
 	const plain = (value: string) => plainText(value, names, moment);
-	// The username is for the details.
-	const short = (value: string) => plain(value.replace(/(<@\d+>)（(?:\\.|[^）\\])*）/g, (all, mention) => (names[mention.slice(2, -1)] ? mention : all)));
 	const by = rows.find(({ label }) => label in BY);
 	const quoted = rows.findLast(({ quote }) => quote);
 	const other = rows.filter(({ label, value }) => label && value && !WHO.includes(label) && !(label in BY) && label !== '发送时间' && label !== '讯息');
 	return {
-		who: [...rows.filter(({ label, value }) => WHO.includes(label) && value).map(({ value }) => short(value)), by && `由 ${short(by.value)} ${BY[by.label]}`].filter(Boolean).join(' · '),
+		who: [...rows.filter(({ label, value }) => WHO.includes(label) && value).map(({ value }) => plain(value)), by && `由 ${plain(by.value)} ${BY[by.label]}`].filter(Boolean).join(' · '),
 		what: quoted ? quoted.quote!.replace(/<(@&|@|#)(\d+)>/g, (_all, kind, id) => `${kind === '#' ? '#' : '@'}${names[id] ?? id}`) : other.slice(0, 2).map(({ label, value }) => `${label} ${plain(value)}`).join('，'),
 	};
 }

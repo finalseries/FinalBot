@@ -110,9 +110,14 @@ test('a manager changes where things are logged, only to a channel they see and 
 		[{}, 403, 'adminsOnly'],
 	]) assert.deepEqual(await change(MANAGER, body), { status, body: { error } }, JSON.stringify(body));
 	assert.deepEqual(store.guildLog(GUILD), { channels: { messages: CHAT }, ignored: [VOICE], keepDays: 90 });
-	// A channel that is gone can still be taken off the list.
-	store.setIgnored(GUILD, '1', true);
-	assert.equal((await change(MANAGER, { ignore: '1', on: false })).status, 200);
+	// One they can't see stays on the list, or what is deleted there would show up where they can read it.
+	// An administrator takes it off, and so one that is gone.
+	for (const hidden of [LOG, '1']) {
+		store.setIgnored(GUILD, hidden, true);
+		assert.deepEqual(await change(MANAGER, { ignore: hidden, on: false }), { status: 403, body: { error: 'adminsOnly' } });
+		assert.ok(store.ignored(GUILD).includes(hidden));
+		assert.equal((await change(ADMIN, { ignore: hidden, on: false })).status, 200);
+	}
 	assert.deepEqual(store.ignored(GUILD), [VOICE]);
 	// What was never on it changes nothing and leaves no entry, whatever it says.
 	const entries = () => store.entries(GUILD, { limit: 50 }).length;
