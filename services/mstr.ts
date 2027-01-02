@@ -1,4 +1,7 @@
 import type { Json } from './types.ts';
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('portfolio');
 // Strategy (MSTR) data from strategy.com's public dashboard API.
 // netBtcPerShareUsd is the BTC NAV per share left for common holders after debt and
 // preferred claims (cash added back), so price / netBtcPerShareUsd is the net common-stock mNAV.
@@ -49,7 +52,7 @@ async function fetchMstrMnav() {
 		};
 	}
 	catch (error) {
-		console.warn('Failed to fetch MSTR mNAV:', error.message);
+		log.warn('Failed to fetch MSTR mNAV:', error.message);
 		return null;
 	}
 }

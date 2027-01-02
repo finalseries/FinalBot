@@ -2,6 +2,9 @@ import type { Json } from '../types.ts';
 const { PermissionFlagsBits: P, RESTJSONErrorCodes }: typeof import('discord.js') = require('discord.js');
 const { isShuttingDown }: import('../lifecycle.ts').Api = require('../lifecycle.ts');
 const { getStore }: import('./store.ts').Api = require('./store.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('stats');
 
 // Roles for active members. store.ts works out who earned one and who no longer does; this hands them
 // out, and only ever takes back a role the bot gave itself.
@@ -87,14 +90,14 @@ async function updateRoles(guild: Guild) {
 		}
 		const problem = roleProblem(role);
 		if (problem) {
-			console.warn(`[stats] Not handing out "${role.name}" in ${guild.name}: ${problem}`);
+			log.warn(`Not handing out "${role.name}" in ${guild.name}: ${problem}`);
 			continue;
 		}
 		try {
 			await updateRole(role, change);
 		}
 		catch (error) {
-			console.warn(`[stats] Could not update who has "${role.name}":`, error.message);
+			log.warn(`Could not update who has "${role.name}":`, error.message);
 		}
 	}
 }

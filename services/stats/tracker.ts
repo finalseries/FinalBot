@@ -7,6 +7,9 @@ const { updateCounters }: import('./counters.ts').Api = require('./counters.ts')
 const { updateRoles }: import('./roles.ts').Api = require('./roles.ts');
 const { getStore }: import('./store.ts').Api = require('./store.ts');
 import type { VoicePresence } from './collector.ts';
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('stats');
 
 type Client = import('discord.js').Client;
 type Guild = import('discord.js').Guild;
@@ -106,7 +109,7 @@ async function readSize(guild: Guild) {
 }
 
 const attempt = (what: string, work: () => unknown) =>
-	Promise.resolve().then(work).catch((error: Json) => console.warn(`[stats] ${what} failed:`, error.message));
+	Promise.resolve().then(work).catch((error: Json) => log.warn(`${what} failed:`, error.message));
 
 // Runs job every intervalMs, never twice at the same time: calling it meanwhile waits for the running one.
 function every(intervalMs: number, job: () => Promise<unknown>) {

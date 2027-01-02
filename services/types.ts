@@ -5,7 +5,7 @@
 export type Json = any;
 
 export type Platform = 'discord' | 'line';
-export type Log = Pick<Console, 'log' | 'warn'>;
+export type Log = Pick<Console, 'info' | 'warn'>;
 
 // What index.ts hangs on the Discord client for the commands to reach.
 declare module 'discord.js' {

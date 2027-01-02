@@ -5,6 +5,9 @@ import type { Json } from '../types.ts';
 // closed DM inbox doesn't block the queue.
 const { AttachmentBuilder, EmbedBuilder, RESTJSONErrorCodes }: typeof import('discord.js') = require('discord.js');
 const { adminApiEnabled, dotaRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('dota');
 
 const SITE_URL = process.env.SITE_URL || 'https://yohaneowo.com';
 const DOTA_SITE_URL = (process.env.DOTA_SITE_URL?.trim() || SITE_URL).replace(/\/+$/, '');
@@ -31,7 +34,7 @@ async function heroNames() {
 		heroes = { at: Date.now(), names: new Map(feed.result.data.heroes.map((h: Json) => [h.id, h.name_loc || h.name_english_loc])) };
 	}
 	catch (error) {
-		console.warn('[dota] Could not load hero names:', error.message);
+		log.warn('Could not load hero names:', error.message);
 	}
 	return heroes.names;
 }
@@ -55,7 +58,7 @@ async function deathMap(match: Json) {
 		return new AttachmentBuilder(Buffer.from(await response.arrayBuffer()), { name: 'deathmap.png' });
 	}
 	catch (error) {
-		console.warn(`[dota] No death map image for ${match.matchId}:`, error.message);
+		log.warn(`No death map image for ${match.matchId}:`, error.message);
 		return null;
 	}
 }
@@ -97,17 +100,17 @@ async function deliver(client: import('discord.js').Client, match: Json) {
 	try {
 		const user = await client.users.fetch(match.discordId);
 		await user.send(await buildMessage(match));
-		console.log(`[dota] Sent the death map of ${match.matchId} to ${match.discordId}.`);
+		log.info(`Sent the death map of ${match.matchId} to ${match.discordId}.`);
 		return true;
 	}
 	catch (error) {
 		if ([RESTJSONErrorCodes.CannotSendMessagesToThisUser, RESTJSONErrorCodes.CannotSendMessagesToThisUserDueToHavingNoMutualGuilds, RESTJSONErrorCodes.UnknownUser].includes(error.code)) {
-			console.warn(`[dota] Could not DM ${match.discordId}: their DMs are closed to the bot`);
+			log.warn(`Could not DM ${match.discordId}: their DMs are closed to the bot`);
 			return true;
 		}
 		const tries = (attempts.get(key) ?? 0) + 1;
 		attempts.set(key, tries);
-		console.warn(`[dota] DM for ${match.matchId} failed (${tries}/${MAX_ATTEMPTS}):`, error.message);
+		log.warn(`DM for ${match.matchId} failed (${tries}/${MAX_ATTEMPTS}):`, error.message);
 		return tries >= MAX_ATTEMPTS;
 	}
 }
@@ -127,12 +130,12 @@ async function poll(client: import('discord.js').Client) {
 				awaitingAck.delete(key);
 			}
 			catch (error) {
-				console.warn(`[dota] Could not mark ${match.matchId} sent:`, error.message);
+				log.warn(`Could not mark ${match.matchId} sent:`, error.message);
 			}
 		}
 	}
 	catch (error) {
-		console.warn('[dota] Polling the DM queue failed:', error.message);
+		log.warn('Polling the DM queue failed:', error.message);
 	}
 	finally {
 		running = false;
@@ -143,7 +146,7 @@ function startDotaNotifications(client: import('discord.js').Client) {
 	if (!adminApiEnabled) return;
 	poll(client);
 	setInterval(() => poll(client), POLL_MS).unref();
-	console.log('DotaHub death-map DMs are enabled.');
+	log.info('DotaHub death-map DMs are enabled.');
 }
 
 const api = { startDotaNotifications, buildMessage };

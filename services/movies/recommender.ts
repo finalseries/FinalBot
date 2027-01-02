@@ -12,6 +12,9 @@ const { buildDigestMessages, markFeedback }: import('./message.ts').Api = requir
 const store: import('./store.ts').Api = require('./store.ts');
 const { handleAskButton }: import('./ask.ts').Api = require('./ask.ts');
 const { withAiCaller }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // Daily movie recommendations for /movie subscribers, sent as one digest DM. Each run, per subscriber:
 //   1. reminders: movies recommended while upcoming that have now opened;
@@ -55,7 +58,7 @@ async function mapConcurrent<T, R>(items: T[], fn: (item: T) => Promise<R>) {
 					results.set(item, await fn(item));
 				}
 				catch (error) {
-					console.warn(`[movie] ${error.message}`);
+					log.warn(error.message);
 				}
 			}
 		}),
@@ -77,7 +80,7 @@ async function loadRegion(region: string): Promise<RegionData> {
 		const rereleaseYear = tmdb.rereleaseOf(movieDetails, region, releaseDate);
 		return { details: movieDetails, releaseDate, rereleaseYear, kind: isOut ? 'now' : 'upcoming' };
 	});
-	console.log(`[movie] ${region}: ${entries.filter((e) => e.kind === 'now').length} in cinemas, ${entries.filter((e) => e.kind === 'upcoming').length} upcoming`);
+	log.info(`${region}: ${entries.filter((e) => e.kind === 'now').length} in cinemas, ${entries.filter((e) => e.kind === 'upcoming').length} upcoming`);
 	return { region, entries, byId: new Map(entries.map((entry) => [entry.details.id, entry])) };
 }
 
@@ -90,7 +93,7 @@ async function sendDm(client: import('discord.js').Client, userId: string, paylo
 	}
 	catch (error) {
 		const reason = error.code === RESTJSONErrorCodes.CannotSendMessagesToThisUser ? 'their DMs are closed to the bot' : error.message;
-		console.warn(`[movie] Could not DM ${userId}: ${reason}`);
+		log.warn(`Could not DM ${userId}: ${reason}`);
 		return false;
 	}
 }
@@ -135,7 +138,7 @@ async function refreshFormats(userId: string, id: string | number, record: Movie
 		return await store.updateMovie(userId, id, { formats, filmedInImax, formatsHash: hash });
 	}
 	catch (error) {
-		console.warn(`[movie] Re-reading formats for ${id} failed:`, error.message);
+		log.warn(`Re-reading formats for ${id} failed:`, error.message);
 		return record;
 	}
 }
@@ -189,7 +192,7 @@ async function judgeFresh(userId: string, movies: MovieRecords, taste: Taste, re
 		catch (error) {
 			// A transient failure must not turn into a permanent rule-based rejection.
 			if (!error.message.includes('HTTP 503: admin 没有设定 ANTHROPIC_API_KEY')) throw error;
-			console.warn('[movie] AI is not configured, using rule scores.');
+			log.warn('AI is not configured, using rule scores.');
 		}
 	}
 
@@ -294,7 +297,7 @@ async function runSubscriberSteps(client: import('discord.js').Client, subscribe
 	const taste = await loadTaste(userId);
 	// A new subscription's first sync hasn't finished yet; the next run will have it.
 	if (!taste) {
-		console.log('[movie] No taste profile yet; skipping this subscriber for now.');
+		log.info('No taste profile yet; skipping this subscriber for now.');
 		return { recommended: 0, reminded: 0, judged: 0 };
 	}
 	const movies = await store.userMovies(userId);
@@ -329,7 +332,7 @@ async function runSubscriberSteps(client: import('discord.js').Client, subscribe
 		}
 	}
 
-	console.log(`[movie] ${name} (${userId}): judged ${result.judged}, recommended ${result.recommended}, reminded ${result.reminded}`);
+	log.info(`${name} (${userId}): judged ${result.judged}, recommended ${result.recommended}, reminded ${result.reminded}`);
 	return result;
 }
 
@@ -356,12 +359,12 @@ async function runDaily(client: import('discord.js').Client) {
 			const regionData = await loadRegion(region);
 			for (const subscriber of subscribers) {
 				await runGuarded(client, subscriber, regionData, 'daily').catch((error) =>
-					console.warn(`[movie] Run for ${subscriber.traktName ?? subscriber.traktUser} failed:`, error.message),
+					log.warn(`Run for ${subscriber.traktName ?? subscriber.traktUser} failed:`, error.message),
 				);
 			}
 		}
 		catch (error) {
-			console.warn(`[movie] Loading ${region} failed:`, error.message);
+			log.warn(`Loading ${region} failed:`, error.message);
 		}
 	}
 }
@@ -410,7 +413,7 @@ async function nudgeToRate(interaction: import('discord.js').ButtonInteraction, 
 		else content = UNLOGGED_NUDGES[Math.floor(Math.random() * UNLOGGED_NUDGES.length)](title, url);
 	}
 	catch (error) {
-		console.warn(`[movie] Trakt status for ${tmdbId} failed:`, error.message);
+		log.warn(`Trakt status for ${tmdbId} failed:`, error.message);
 		content = `记得到 Trakt 给《${title}》评个分，推荐才会越来越准：https://trakt.tv/search?query=${encodeURIComponent(title)}`;
 	}
 	// Keep the link from unfurling into a big preview under the reply.

@@ -1,6 +1,9 @@
 const { ChannelType, PermissionFlagsBits }: typeof import('discord.js') = require('discord.js');
 const { getStore }: import('./store.ts').Api = require('./store.ts');
 import type { CounterConfig, GuildConfig } from './store.ts';
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('stats');
 
 // Counter channels: voice channels nobody can join, whose name shows a number. (Also gives the
 // numbers of /stats their form.)
@@ -67,7 +70,7 @@ async function updateCounters(guild: Guild, config: GuildConfig) {
 			if (name && name !== channel.name) await channel.setName(name);
 		}
 		catch (error) {
-			console.warn(`[stats] Could not update the counter "${channel.name}":`, error.message);
+			log.warn(`Could not update the counter "${channel.name}":`, error.message);
 		}
 	}
 }

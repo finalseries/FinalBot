@@ -19,7 +19,7 @@ function setup(t) {
 		onStuck: () => {
 			state.stuck += 1;
 		},
-		log: { log: record, warn: record, error: record },
+		log: { info: record, warn: record, error: record },
 		readyFile,
 		now: () => state.time,
 		offlineLimitMs: 1000,
@@ -64,7 +64,7 @@ test('an async event handler that rejects is logged instead of ending the proces
 	const logged = [];
 	const gateway = watchGateway(client, {
 		onStuck: () => undefined,
-		log: { log: () => undefined, warn: () => undefined, error: (...args) => logged.push(args.join(' ')) },
+		log: { info: () => undefined, warn: () => undefined, error: (...args) => logged.push(args.join(' ')) },
 		readyFile: path.join(os.tmpdir(), `gateway-test-${process.pid}`),
 	});
 	t.after(async () => {

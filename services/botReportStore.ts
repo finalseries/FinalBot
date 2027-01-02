@@ -11,6 +11,7 @@ const path: typeof import('node:path') = require('node:path');
 // The whole file is rewritten after every change (write to a temp file, then rename), so a crash never leaves
 // half a file. A write that fails is logged and the feature carries on in memory.
 const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
 const FILE_NAME = 'bot-reports.json';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULTS = {
@@ -122,7 +123,7 @@ function createStore(options: StoreOptions = {}) {
 		dir = DATA_DIR,
 		now = Date.now,
 		fsImpl = fs,
-		log = console,
+		log = createLogger('report'),
 		contextTtlMs = DEFAULTS.contextTtlMs,
 		maxContexts = DEFAULTS.maxContexts,
 		reportTtlMs = DEFAULTS.reportTtlMs,
@@ -136,7 +137,7 @@ function createStore(options: StoreOptions = {}) {
 			raw = fsImpl.readFileSync(file, 'utf8');
 		}
 		catch (error) {
-			if (error.code !== 'ENOENT') log.warn(`[report] Could not read ${FILE_NAME}: ${error.message}`);
+			if (error.code !== 'ENOENT') log.warn(`Could not read ${FILE_NAME}: ${error.message}`);
 			return emptyData();
 		}
 		try {
@@ -154,7 +155,7 @@ function createStore(options: StoreOptions = {}) {
 			catch {
 				kept = false;
 			}
-			log.warn(`[report] ${FILE_NAME} is unreadable (${error.message}); started empty${kept ? `, the old file is kept as ${path.basename(aside)}` : ''}`);
+			log.warn(`${FILE_NAME} is unreadable (${error.message}); started empty${kept ? `, the old file is kept as ${path.basename(aside)}` : ''}`);
 			return emptyData();
 		}
 	}
@@ -177,7 +178,7 @@ function createStore(options: StoreOptions = {}) {
 			return true;
 		}
 		catch (error) {
-			log.warn(`[report] Could not write ${FILE_NAME}: ${error.message}`);
+			log.warn(`Could not write ${FILE_NAME}: ${error.message}`);
 			return false;
 		}
 	}

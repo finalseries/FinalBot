@@ -7,6 +7,9 @@ const {
 	PermissionFlagsBits,
 }: typeof import('discord.js') = require('discord.js');
 const { adminApiEnabled, movieRequest }: import('../../services/adminApi.ts').Api = require('../../services/adminApi.ts');
+const { createLogger }: import('../../services/logger.ts').Api = require('../../services/logger.ts');
+
+const log = createLogger('owner');
 
 // Features with bonus picks (admin's bonus.FEATURES); add one here when a feature gets a bonus.
 const FEATURES = [['movie', '电影推荐'], ['anime', '动漫推荐']];
@@ -30,7 +33,7 @@ async function bonus(interaction: import('discord.js').ChatInputCommandInteracti
 	const feature = interaction.options.getString('feature', true);
 	const amount = interaction.options.getInteger('amount', true);
 	const result = await movieRequest('POST', `/owner/${encodeURIComponent(target.id)}/bonus`, { feature, amount });
-	console.info(`[owner] Bonus for ${target.id} (${feature}): ${amount >= 0 ? '+' : ''}${amount} → ${result.bonus}`);
+	log.info(`Bonus for ${target.id} (${feature}): ${amount >= 0 ? '+' : ''}${amount} → ${result.bonus}`);
 	const verb = amount >= 0 ? `加了 ${amount}` : `扣回 ${-amount}`;
 	return `已给 <@${target.id}> 的${featureName(feature)}${verb} 次奖励次数，现在共有 ${result.bonus} 次。`;
 }
@@ -82,7 +85,7 @@ module.exports = {
 				await interaction.editReply({ content: `<@${target.id}> 还没有观影档案。`, allowedMentions: { parse: [] } });
 				return;
 			}
-			console.warn('[owner] Failed:', error.message);
+			log.warn('Failed:', error.message);
 			await interaction.editReply('操作失败了，请稍后再试。');
 		}
 	},

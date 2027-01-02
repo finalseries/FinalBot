@@ -5,6 +5,9 @@ const path: typeof import('node:path') = require('node:path');
 const crypto: typeof import('node:crypto') = require('node:crypto');
 const { execFile }: typeof import('node:child_process') = require('node:child_process');
 const { promisify }: typeof import('node:util') = require('node:util');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('media');
 
 const execFileAsync = promisify(execFile);
 
@@ -72,7 +75,7 @@ async function removeExpiredMedia() {
 
 function startMediaCleanup() {
 	const run = () =>
-		removeExpiredMedia().catch((error) => console.warn('Public media cleanup failed:', error.message));
+		removeExpiredMedia().catch((error) => log.warn('Public media cleanup failed:', error.message));
 	run();
 	return setInterval(run, CLEANUP_INTERVAL_MS).unref();
 }

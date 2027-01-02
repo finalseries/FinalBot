@@ -2,7 +2,10 @@ const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { createHost }: HostModule = require('./createHost.ts');
 
-const host = createHost([require('../plugins/ping.ts'), require('../plugins/report.ts'), require('../plugins/stats.ts')]);
+const host = createHost([require('../plugins/ping.ts'), require('../plugins/report.ts'), require('../plugins/stats.ts'), require('../plugins/logger.ts')]);
+const { createLogger }: import('../services/logger.ts').Api = require('../services/logger.ts');
+
+const log = createLogger('discord');
 
 function collectCommands() {
 	const commands = new Map<string, BotCommand>();
@@ -19,8 +22,8 @@ function collectCommands() {
 				if (!commands.has(command.data.name)) commands.set(command.data.name, command);
 			}
 			else {
-				console.log(
-					`[WARNING] The command at ${filePath} is missing a required "data" or "execute" property.`,
+				log.warn(
+					`The command at ${filePath} is missing a required "data" or "execute" property.`,
 				);
 			}
 		}

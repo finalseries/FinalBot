@@ -9,6 +9,9 @@ const { TraktUserError }: import('../../services/movies/trakt.ts').Api = require
 const { moviesEnabled, runNow }: import('../../services/movies/recommender.ts').Api = require('../../services/movies/recommender.ts');
 const { regionLabel }: import('../../services/movies/regions.ts').Api = require('../../services/movies/regions.ts');
 const picks: import('../../services/movies/picks.ts').Api = require('../../services/movies/picks.ts');
+const { createLogger }: import('../../services/logger.ts').Api = require('../../services/logger.ts');
+
+const log = createLogger('movie');
 
 // Trakt details are entered on the website; a profile is found here through the Discord account linked there.
 const SITE_URL = process.env.SITE_URL || 'https://yohaneowo.com';
@@ -111,7 +114,7 @@ async function check(interaction: import('discord.js').ChatInputCommandInteracti
 		);
 	}
 	catch (error) {
-		console.warn('[movie] Manual check failed:', error.message);
+		log.warn('Manual check failed:', error.message);
 		await interaction.editReply(error instanceof TraktUserError ? `检查失败：${error.message}。` : '检查失败了，请稍后再试。');
 	}
 }
@@ -128,7 +131,7 @@ async function profile(interaction: import('discord.js').ChatInputCommandInterac
 		link = await store.profileLink(target.id);
 	}
 	catch (error) {
-		console.warn('[movie profile] lookup failed:', error.message);
+		log.warn('Profile lookup failed:', error.message);
 		await interaction.reply({ content: '暂时连不上观影服务，稍后再试。', flags: MessageFlags.Ephemeral });
 		return;
 	}

@@ -7,6 +7,9 @@ const { ChannelType, Events, RESTJSONErrorCodes }: typeof import('discord.js') =
 // deleted after staying empty for EMPTY_DELETE_MS.
 // Hub and room ids (with their guild ids) are kept in a JSON file so both survive restarts.
 const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('voice');
 const STORE_PATH = path.join(DATA_DIR, 'voice-hubs.json');
 const EMPTY_DELETE_MS = 10 * 1000;
 const DELETE_RETRY_MS = 60 * 1000;
@@ -29,7 +32,7 @@ function loadStore() {
 		for (const [id, hubId] of Object.entries<string>(data.roomHubs ?? {})) roomHubs.set(id, hubId);
 	}
 	catch (error) {
-		if (error.code !== 'ENOENT') console.warn('[voice] Could not read the voice hub store:', error.message);
+		if (error.code !== 'ENOENT') log.warn('Could not read the voice hub store:', error.message);
 	}
 }
 
@@ -43,7 +46,7 @@ function saveStore() {
 		fs.renameSync(tempPath, STORE_PATH);
 	}
 	catch (error) {
-		console.warn('[voice] Could not save the voice hub store:', error.message);
+		log.warn('Could not save the voice hub store:', error.message);
 	}
 }
 
@@ -69,7 +72,7 @@ async function createHub(guild: import('discord.js').Guild, { name, parent }: { 
 	});
 	hubs.set(hub.id, guild.id);
 	saveStore();
-	console.log(`[voice] Created hub "${hub.name}" in ${guild.name}`);
+	log.info(`Created hub "${hub.name}" in ${guild.name}`);
 	return hub;
 }
 
@@ -89,14 +92,14 @@ function scheduleDelete(room: VoiceBasedChannel, attempt = 1) {
 			try {
 				await current.delete('Dynamic voice channel stayed empty');
 				forget(room.id);
-				console.log(`[voice] Deleted empty room "${current.name}"`);
+				log.info(`Deleted empty room "${current.name}"`);
 			}
 			catch (error) {
 				if (error.code === RESTJSONErrorCodes.UnknownChannel) {
 					forget(room.id);
 					return;
 				}
-				console.warn(`[voice] Could not delete room "${current.name}":`, error.message);
+				log.warn(`Could not delete room "${current.name}":`, error.message);
 				if (attempt < DELETE_ATTEMPTS && !current.members.size) scheduleDelete(current, attempt + 1);
 			}
 		}, attempt === 1 ? EMPTY_DELETE_MS : DELETE_RETRY_MS),
@@ -113,7 +116,7 @@ async function openRoomFor(member: import('discord.js').GuildMember, hub: VoiceB
 	rooms.set(room.id, hub.guild.id);
 	roomHubs.set(room.id, hub.id);
 	saveStore();
-	console.log(`[voice] Opened room "${room.name}" from hub "${hub.name}"`);
+	log.info(`Opened room "${room.name}" from hub "${hub.name}"`);
 
 	// Channel creation can finish after the member has moved elsewhere.
 	if (member.voice.channelId !== hub.id) {
@@ -125,7 +128,7 @@ async function openRoomFor(member: import('discord.js').GuildMember, hub: VoiceB
 	}
 	catch (error) {
 		// They left the hub before the move: the room is empty, so let it expire.
-		console.warn(`[voice] Could not move ${member.displayName} into "${room.name}":`, error.message);
+		log.warn(`Could not move ${member.displayName} into "${room.name}":`, error.message);
 		scheduleDelete(room);
 	}
 }
@@ -142,7 +145,7 @@ function handleVoiceStateUpdate(oldState: import('discord.js').VoiceState, newSt
 	}
 	if (newState.channel && hubs.has(newState.channelId as string) && newState.member) {
 		openRoomFor(newState.member, newState.channel).catch((error) =>
-			console.warn(`[voice] Could not open a room from hub "${newState.channel!.name}":`, error.message),
+			log.warn(`Could not open a room from hub "${newState.channel!.name}":`, error.message),
 		);
 	}
 }
@@ -165,7 +168,7 @@ function resumeAfterRestart(client: import('discord.js').Client) {
 		if (hubs.has(channelId)) {
 			for (const member of channel.members.values()) {
 				openRoomFor(member, channel).catch((error) =>
-					console.warn(`[voice] Could not open a room from hub "${channel.name}":`, error.message),
+					log.warn(`Could not open a room from hub "${channel.name}":`, error.message),
 				);
 			}
 		}

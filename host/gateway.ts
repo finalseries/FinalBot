@@ -2,6 +2,7 @@ const fs: typeof import('node:fs') = require('node:fs');
 const os: typeof import('node:os') = require('node:os');
 const path: typeof import('node:path') = require('node:path');
 const { Events, Status }: typeof import('discord.js') = require('discord.js');
+const { createLogger }: import('../services/logger.ts').Api = require('../services/logger.ts');
 
 // The compose files' healthcheck looks at this file's age: it is touched while the bot is connected.
 const READY_FILE = path.join(os.tmpdir(), 'finalbot-ready');
@@ -20,25 +21,25 @@ function isConnected(client: Client) {
 // Without an 'error' listener, any client error (a rejected async event handler included) ends the process.
 function watchGateway(client: Client, {
 	onStuck,
-	log = console,
+	log = createLogger('discord'),
 	readyFile = READY_FILE,
 	now = Date.now,
 	checkMs = CHECK_INTERVAL_MS,
 	offlineLimitMs = OFFLINE_LIMIT_MS,
 }: {
 	onStuck: () => unknown;
-	log?: Pick<Console, 'log' | 'warn' | 'error'>;
+	log?: Pick<Console, 'info' | 'warn' | 'error'>;
 	readyFile?: string;
 	now?: () => number;
 	checkMs?: number;
 	offlineLimitMs?: number;
 }) {
-	client.on(Events.Error, (error) => log.error('[discord] Client error:', error));
-	client.on(Events.Warn, (message) => log.warn('[discord]', message));
-	client.on(Events.ShardError, (error, shard) => log.warn(`[discord] Shard ${shard} connection error:`, error.message));
-	client.on(Events.ShardReconnecting, (shard) => log.warn(`[discord] Shard ${shard} disconnected, reconnecting.`));
-	client.on(Events.ShardResume, (shard, replayed) => log.log(`[discord] Shard ${shard} is back (${replayed} events replayed).`));
-	client.on(Events.ShardDisconnect, (event, shard) => log.error(`[discord] Shard ${shard} closed for good (code ${event.code}): check the token and the intents.`));
+	client.on(Events.Error, (error) => log.error('Client error:', error));
+	client.on(Events.Warn, (message) => log.warn(message));
+	client.on(Events.ShardError, (error, shard) => log.warn(`Shard ${shard} connection error:`, error.message));
+	client.on(Events.ShardReconnecting, (shard) => log.warn(`Shard ${shard} disconnected, reconnecting.`));
+	client.on(Events.ShardResume, (shard, replayed) => log.info(`Shard ${shard} is back (${replayed} events replayed).`));
+	client.on(Events.ShardDisconnect, (event, shard) => log.error(`Shard ${shard} closed for good (code ${event.code}): check the token and the intents.`));
 
 	let lastConnectedAt = now();
 	let stuck = false;
@@ -52,12 +53,12 @@ function watchGateway(client: Client, {
 				fs.writeFileSync(readyFile, '');
 			}
 			catch (error) {
-				log.warn('[discord] Could not write the ready file:', error.message);
+				log.warn('Could not write the ready file:', error.message);
 			}
 		}
 		else if (!stuck && now() - lastConnectedAt >= offlineLimitMs) {
 			stuck = true;
-			log.error(`[discord] Offline for ${Math.round((now() - lastConnectedAt) / 60000)} minutes; restarting.`);
+			log.error(`Offline for ${Math.round((now() - lastConnectedAt) / 60000)} minutes; restarting.`);
 			onStuck();
 		}
 	}

@@ -18,6 +18,8 @@ import '@/index.css';
 // Loaded when first opened: the charts are most of the code, and signing in doesn't need them.
 const Activity = lazy(() => import('@/pages/activity').then((page) => ({ default: page.Activity })));
 const Keys = lazy(() => import('@/pages/keys').then((page) => ({ default: page.Keys })));
+const Log = lazy(() => import('@/pages/log').then((page) => ({ default: page.Log })));
+const LogSettings = lazy(() => import('@/pages/log-settings').then((page) => ({ default: page.LogSettings })));
 const Overview = lazy(() => import('@/pages/overview').then((page) => ({ default: page.Overview })));
 
 function App() {
@@ -28,11 +30,13 @@ function App() {
 	return (
 		<Routes>
 			<Route path="/" element={<><Header me={me} /><Servers me={me} /></>} />
-			<Route path="/servers/:guild" element={<><Header me={me} /><Server me={me} /></>}>
+			<Route path="/servers/:guild" element={<><Header me={me} inServer /><Server me={me} /></>}>
 				<Route index element={<Overview />} />
 				<Route path="messages" element={<Activity key="messages" metric="messages" />} />
 				{me.apiReady && <Route path="api" element={<Keys />} />}
 				<Route path="voice" element={<Activity key="voice" metric="voice" />} />
+				<Route path="log" element={<Log />} />
+				<Route path="log/settings" element={<LogSettings />} />
 			</Route>
 			<Route path="*" element={<><Header me={me} /><NotFound /></>} />
 		</Routes>

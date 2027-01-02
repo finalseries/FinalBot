@@ -1,5 +1,8 @@
 import type { Json } from '../types.ts';
 const { callAi, aiEnabled }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // The movie features' Claude calls, through admin's AI gateway: admin holds the key and records
 // every call (failures too: they're billed) under whichever caller the code runs for (aiUsage.ts).
@@ -41,7 +44,7 @@ async function callTool({ tool, ...options }: Omit<ClaudeRequest, 'tools'> & { t
 	const input = payload.content?.find((block: Json) => block.type === 'tool_use' && block.name === tool.name)?.input;
 	if (!input) {
 		const preamble = payload.content?.find((block: Json) => block.type === 'text')?.text ?? '';
-		if (preamble) console.warn(`[movie] AI wrote ${preamble.length} characters instead of calling ${tool.name}`);
+		if (preamble) log.warn(`AI wrote ${preamble.length} characters instead of calling ${tool.name}`);
 		throw new Error(`AI answered without calling ${tool.name} (stop_reason ${payload.stop_reason})`);
 	}
 	return input;

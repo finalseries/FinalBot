@@ -2,6 +2,9 @@ import type { Json } from '../types.ts';
 const crypto: typeof import('node:crypto') = require('node:crypto');
 const { movieRequest }: import('../adminApi.ts').Api = require('../adminApi.ts');
 const { readCache, writeCache }: import('./store.ts').Api = require('./store.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // Which special formats a movie was made in (IMAX, Dolby Cinema, 4DX, ScreenX…). No format
 // owner's site can be read by a bot (IMAX, CJ 4DPLEX and IMDb all block it), but the English
@@ -112,7 +115,7 @@ async function formatSentencesOrNone(details: Json) {
 		return await fetchFormatSentences(details);
 	}
 	catch (error) {
-		console.warn(`[movie] Wikipedia formats for ${details.id} failed:`, error.message);
+		log.warn(`Wikipedia formats for ${details.id} failed:`, error.message);
 		return { sentences: [], hash: null };
 	}
 }

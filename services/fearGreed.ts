@@ -1,4 +1,7 @@
 import type { Json } from './types.ts';
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('portfolio');
 const FEAR_GREED_URL = 'https://api.alternative.me/fng/?limit=2';
 
 const CLASSIFICATIONS: Record<string, { label: string; emoji: string }> = {
@@ -31,7 +34,7 @@ async function fetchFearGreedIndex() {
 		};
 	}
 	catch (error) {
-		console.warn('Failed to fetch Fear & Greed index:', error.message);
+		log.warn('Failed to fetch Fear & Greed index:', error.message);
 		return null;
 	}
 }

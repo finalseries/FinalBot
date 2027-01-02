@@ -3,6 +3,9 @@ import type { HistoryItem, Taste } from './types.ts';
 const tmdb: import('./tmdb.ts').Api = require('./tmdb.ts');
 const { embeddingsEnabled, loadCache, embeddingText, embed, cachedVector, cosine }: import('./embeddings.ts').Api = require('./embeddings.ts');
 const { SYSTEM_CALLER, withAiCaller }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // For each candidate, the most similar titles in the user's own history (movies and rated shows),
 // by content vector. This is the AI's per-movie evidence: "it's like these, which you rated so".
@@ -30,7 +33,7 @@ async function textsFor(refs: TitleRef[]) {
 					texts.push({ key: keyOf(ref.type, ref.id), text: embeddingText(await tmdb.fetchEnglishDetails(ref.type, ref.id), ref.type) });
 				}
 				catch (error) {
-					console.warn(`[movie] English details for ${keyOf(ref.type, ref.id)} failed:`, error.message);
+					log.warn(`English details for ${keyOf(ref.type, ref.id)} failed:`, error.message);
 				}
 			}
 		}),
@@ -73,7 +76,7 @@ async function findSimilarHistory(taste: Taste, candidateDetails: Json[]): Promi
 	}
 	catch (error) {
 		// The AI can still judge from the taste summary.
-		console.warn('[movie] Similar-title lookup failed:', error.message);
+		log.warn('Similar-title lookup failed:', error.message);
 		return new Map();
 	}
 }

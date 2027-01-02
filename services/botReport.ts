@@ -17,6 +17,7 @@ const { findSupportedSite }: import('./media.ts').Api = require('./media.ts');
 const { normalizeUrlKey }: import('./sites/chain.ts').Api = require('./sites/chain.ts');
 const { createStore, DAY_MS }: import('./botReportStore.ts').Api = require('./botReportStore.ts');
 const { postSigned, isHttpUrl }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
 
 // "Report a bot problem": a user tells the bot that a result was wrong (empty file, wrong video, parse
 // failed, no answer). Three entrances share one form: the message command "回报 bot 问题" (any message the
@@ -312,7 +313,7 @@ function createFeature(options: FeatureOptions = {}) {
 		now = Date.now,
 		send = postSigned,
 		version = botVersion(),
-		log = console,
+		log = createLogger('report'),
 		store: givenStore = null,
 	} = options;
 	let store = givenStore;
@@ -385,7 +386,7 @@ function createFeature(options: FeatureOptions = {}) {
 			});
 		}
 		catch (recordError) {
-			log.warn(`[report] Could not record the result context: ${recordError.message}`);
+			log.warn(`Could not record the result context: ${recordError.message}`);
 		}
 	}
 
@@ -414,14 +415,14 @@ function createFeature(options: FeatureOptions = {}) {
 			}
 			if (answer?.status === 200) {
 				getStore().setDelivery(report.id, { status: 'duplicate', last_error: `webhook answered 200: ${deliveryId} was already received, nothing started` });
-				log.warn(`[report] Report #${report.id} was not taken: ${deliveryId} is a duplicate delivery id (webhook answered 200)`);
+				log.warn(`Report #${report.id} was not taken: ${deliveryId} is a duplicate delivery id (webhook answered 200)`);
 				return false;
 			}
 			throw new Error(`webhook answered ${answer?.status ?? 'without a status'}, not 202`);
 		}
 		catch (error) {
 			getStore().setDelivery(report.id, { status: 'failed', last_error: String(error.message).slice(0, 120) });
-			log.warn(`[report] Delivery of report #${report.id} failed: ${error.message}`);
+			log.warn(`Delivery of report #${report.id} failed: ${error.message}`);
 			return false;
 		}
 	}
@@ -566,7 +567,7 @@ function createFeature(options: FeatureOptions = {}) {
 			screenshots: shots,
 		});
 		if (archiveReason === ARCHIVE_REASONS.DAILY_LIMIT) {
-			log.warn(`[report] Report #${report.id} is only kept: ${config.maxSentPerDay} reports were already queued for reproduction in the last 24 hours.`);
+			log.warn(`Report #${report.id} is only kept: ${config.maxSentPerDay} reports were already queued for reproduction in the last 24 hours.`);
 			return { kind: 'limitedToday', report };
 		}
 		return { kind: report.eligible ? 'created' : 'archived', report };

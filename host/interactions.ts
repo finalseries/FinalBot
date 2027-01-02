@@ -1,4 +1,5 @@
 const { MessageFlags }: typeof import('discord.js') = require('discord.js');
+const { createLogger }: import('../services/logger.ts').Api = require('../services/logger.ts');
 
 // Commands one person can start in a window. Only stops hammering; features have their own quotas.
 const RATE_LIMIT = 5;
@@ -27,7 +28,7 @@ function createRateLimiter({ limit = RATE_LIMIT, windowMs = RATE_WINDOW_MS, now 
 
 // Tells only the person who pressed, whatever state the interaction is in. Never throws: the interaction may
 // have expired, or been answered somewhere else.
-async function answer(interaction: Interaction, content: string, log: Pick<Console, 'warn'> = console) {
+async function answer(interaction: Interaction, content: string, log: Pick<Console, 'warn'> = createLogger('discord')) {
 	if (!interaction.isRepliable()) return;
 	const payload = { content, flags: MessageFlags.Ephemeral as typeof MessageFlags.Ephemeral };
 	try {
@@ -48,7 +49,7 @@ function createInteractionHandler({
 	onCommand,
 	isShuttingDown = () => false,
 	take = createRateLimiter(),
-	log = console,
+	log = createLogger('discord'),
 }: {
 	guildId?: string;
 	commands: ReadonlyMap<string, BotCommand>;
@@ -58,7 +59,7 @@ function createInteractionHandler({
 	onCommand?: (interaction: Interaction) => void;
 	isShuttingDown?: () => boolean;
 	take?: (userId: string) => number;
-	log?: Pick<Console, 'warn' | 'error'>;
+	log?: Pick<Console, 'warn' | 'error'> & Partial<Pick<Console, 'debug'>>;
 }) {
 	function resolveCommand(interaction: { commandName: string; guildId: string | null }) {
 		const command = commands.get(interaction.commandName);
@@ -92,6 +93,7 @@ function createInteractionHandler({
 			if (!interaction.isChatInputCommand() && !interaction.isMessageContextMenuCommand()) return;
 
 			name = `/${interaction.commandName}`;
+			log.debug?.(`${name} by ${interaction.user.id} in ${interaction.guildId ?? 'a DM'}`);
 			onCommand?.(interaction);
 			const command = resolveCommand(interaction);
 			if (!command) {

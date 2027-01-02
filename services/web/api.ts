@@ -10,6 +10,9 @@ const { createLimiter }: import('./limiter.ts').Api = require('./limiter.ts');
 const { createCache }: import('./cache.ts').Api = require('./cache.ts');
 import type { Store, TopKind } from '../stats/store.ts';
 import type { Directory, GuildInfo } from './directory.ts';
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('web');
 
 // /api/v1: the numbers for other programs (docs/api.md). It has a key instead of a sign-in and only reads.
 // Two kinds of keys: whoever runs the bot sets API_KEYS, which open every server; whoever manages a server
@@ -44,7 +47,7 @@ const digest = (text: string) => crypto.createHash('sha256').update(text).digest
 function readKeys(given = process.env.API_KEYS): string[] {
 	const keys = (given ?? '').split(/[,\s]+/).filter(Boolean);
 	const good = keys.filter((key) => key.length >= MIN_KEY_LENGTH);
-	if (good.length < keys.length) console.warn(`[web] Ignoring ${keys.length - good.length} of API_KEYS: a key needs ${MIN_KEY_LENGTH} characters or more.`);
+	if (good.length < keys.length) log.warn(`Ignoring ${keys.length - good.length} of API_KEYS: a key needs ${MIN_KEY_LENGTH} characters or more.`);
 	return good;
 }
 

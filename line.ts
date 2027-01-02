@@ -1,5 +1,7 @@
 import type { DownloadedMedia, Json, ParseEntry } from './services/types.ts';
 require('./services/env.ts');
+const { createLogger, installLogFormat }: import('./services/logger.ts').Api = require('./services/logger.ts');
+installLogFormat();
 // LINE bot: parses supported links posted in groups / 1:1 chats with the bot and replies
 // with the video or post. Runs as its own process, sharing services/media.ts with Discord.
 // Express ships no types, and one small server does not justify another package.
@@ -21,6 +23,8 @@ const {
 
 const { installProcessHandlers, onShutdown, waitUntil }: import('./services/lifecycle.ts').Api = require('./services/lifecycle.ts');
 
+const log = createLogger('line');
+
 installConsoleCapture('line');
 installProcessHandlers();
 
@@ -33,7 +37,7 @@ const port = Number(process.env.LINE_PORT) || 8787;
 const pushFallbackEnabled = process.env.LINE_PUSH_FALLBACK !== 'false';
 
 if (!channelSecret || !channelAccessToken || !publicUrl) {
-	console.error('LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN and LINE_PUBLIC_URL must be set.');
+	log.error('LINE_CHANNEL_SECRET, LINE_CHANNEL_ACCESS_TOKEN and LINE_PUBLIC_URL must be set.');
 	process.exit(1);
 }
 
@@ -112,7 +116,7 @@ async function sendMessages(event: Json, messages: LineMessage[]) {
 	}
 	catch (error) {
 		if (!pushFallbackEnabled || !invalidReplyToken(error)) throw error;
-		console.warn('LINE reply token invalid, falling back to push.');
+		log.warn('LINE reply token invalid, falling back to push.');
 		await client.pushMessage({ to: getChatId(event.source), messages });
 	}
 }
@@ -178,7 +182,7 @@ async function reportParses(source: Json, results: ParseResult[]) {
 }
 
 async function handleEvent(event: Json) {
-	reportGroupEvent(event).catch((error) => console.warn('Admin group report failed:', error.message));
+	reportGroupEvent(event).catch((error) => log.warn('Admin group report failed:', error.message));
 	if (event.type !== 'message' || event.message.type !== 'text') return;
 
 	const urls = extractMediaUrls(event.message.text).slice(0, MAX_URLS_PER_MESSAGE);
@@ -188,7 +192,7 @@ async function handleEvent(event: Json) {
 		reportParses(
 			event.source,
 			urls.map((url) => ({ url, result: 'busy' })),
-		).catch((error) => console.warn('Parse log report failed:', error.message));
+		).catch((error) => log.warn('Parse log report failed:', error.message));
 		await client.replyMessage({
 			replyToken: event.replyToken,
 			messages: [{ type: 'text', text: '⏳ 目前处理中的链接太多，请稍后再试' }],
@@ -203,7 +207,7 @@ async function handleEvent(event: Json) {
 		if (event.source.type === 'user') {
 			await client
 				.showLoadingAnimation({ chatId: event.source.userId, loadingSeconds: 60 })
-				.catch((error) => console.warn('LINE loading animation failed:', error.message));
+				.catch((error) => log.warn('LINE loading animation failed:', error.message));
 		}
 
 		const messages: LineMessage[] = [];
@@ -225,7 +229,7 @@ async function handleEvent(event: Json) {
 				});
 			}
 			catch (error) {
-				withLogSite(site, () => console.warn(`LINE media fetch failed for ${url}:`, error.message));
+				withLogSite(site, () => log.warn(`LINE media fetch failed for ${url}:`, error.message));
 				messages.push({ type: 'text', text: error.userMessage ? `⚠️ ${error.userMessage}` : '❌ 解析失败了 😢' });
 				results.push({ url, result: 'failed', duration_ms: Date.now() - startedAt, error_message: error.message });
 			}
@@ -233,7 +237,7 @@ async function handleEvent(event: Json) {
 		// A single reply carries at most 5 messages.
 		try {
 			await sendMessages(event, messages);
-			console.log(`LINE replied to ${event.source.type} with ${messages.length} message(s)`);
+			log.info(`LINE replied to ${event.source.type} with ${messages.length} message(s)`);
 		}
 		catch (error) {
 			// Nothing reached the chat, so even the links that downloaded count as failed.
@@ -245,7 +249,7 @@ async function handleEvent(event: Json) {
 	}
 	finally {
 		activeJobs -= 1;
-		reportParses(event.source, results).catch((error) => console.warn('Parse log report failed:', error.message));
+		reportParses(event.source, results).catch((error) => log.warn('Parse log report failed:', error.message));
 	}
 }
 
@@ -258,7 +262,7 @@ app.get('/', (_req: Json, res: Json) => res.send('ok'));
 app.post('/webhook', middleware({ channelSecret }), (req: Json, res: Json) => {
 	res.sendStatus(200);
 	for (const event of req.body.events ?? []) {
-		handleEvent(event).catch((error) => console.error('LINE event handling failed:', error.message));
+		handleEvent(event).catch((error) => log.error('LINE event handling failed:', error.message));
 	}
 });
 
@@ -267,7 +271,7 @@ app.use('/media', express.static(PUBLIC_MEDIA_DIR, { index: false, dotfiles: 'de
 // Signature failures and bad requests from the middleware land here.
 app.use((error: Json, req: Json, res: Json, next: Json) => {
 	if (res.headersSent) return next(error);
-	console.warn(`Rejected ${req.method} ${req.path}:`, error.message);
+	log.warn(`Rejected ${req.method} ${req.path}:`, error.message);
 	res.status(error.status ?? 400).send('bad request');
 });
 
@@ -275,10 +279,10 @@ startMediaCleanup();
 // Express 5 hands listen errors (e.g. EADDRINUSE, or EACCES on Windows-reserved ports) to the callback.
 const server = app.listen(port, (error: Json) => {
 	if (error) {
-		console.error(`LINE bot could not listen on :${port}:`, error.code ?? error.message);
+		log.error(`LINE bot could not listen on :${port}:`, error.code ?? error.message);
 		process.exit(1);
 	}
-	console.log(`LINE bot listening on :${port} (public URL ${publicUrl}, push fallback ${pushFallbackEnabled ? 'on' : 'off'})`);
+	log.info(`LINE bot listening on :${port} (public URL ${publicUrl}, push fallback ${pushFallbackEnabled ? 'on' : 'off'})`);
 });
 // Media already published stays reachable until the running replies are out.
 onShutdown('drain', () => waitUntil(() => activeJobs === 0));

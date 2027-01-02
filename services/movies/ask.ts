@@ -8,6 +8,9 @@ const { findSimilarHistory }: import('./similar.ts').Api = require('./similar.ts
 const { fetchArticleSections }: import('./wikipedia.ts').Api = require('./wikipedia.ts');
 const { aiEnabled, callText }: import('./claude.ts').Api = require('./claude.ts');
 const { withAiCaller }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // The 「💬 AI 怎么看」 button on a recommendation: what the card doesn't say, from material the AI
 // is handed (most of these films are newer than its training, so nothing comes from its memory):
@@ -61,7 +64,7 @@ function reserveAsk(userId: string) {
 // Each source is optional: a missing article or a TMDB hiccup just leaves that part out.
 async function optional<T>(promise: Promise<T>, fallback: T): Promise<T> {
 	return promise.catch((error) => {
-		console.warn('[movie] AI 怎么看: a source failed:', error.message);
+		log.warn('AI 怎么看: a source failed:', error.message);
 		return fallback;
 	});
 }
@@ -183,7 +186,7 @@ async function handleAskButton(interaction: import('discord.js').ButtonInteracti
 
 	const [text] = await Promise.all([
 		request.catch((error) => {
-			console.warn(`[movie] AI 怎么看 for ${tmdbId} failed:`, error.message);
+			log.warn(`AI 怎么看 for ${tmdbId} failed:`, error.message);
 			return '暂时没办法回答，请稍后再试。';
 		}),
 		interaction.editReply({ content: '💬 正在整理这部片的资料和评价，大约需要 10–20 秒…' }),

@@ -1,18 +1,40 @@
 import type { Json } from '../types.ts';
 const { createCache }: import('./cache.ts').Api = require('./cache.ts');
+const { allows, permissionsOf }: import('../serverLog/permissions.ts').Api = require('../serverLog/permissions.ts');
 const { managedGuilds }: import('./discord.ts').Api = require('./discord.ts');
 import type { ManagedGuild } from './discord.ts';
 
-// What the API (api.ts) asks Discord as the bot: what a server is called, and what somebody may do there.
+// What the API (api.ts) and the server log (serverLog.ts) ask Discord as the bot: what a server is called, its
+// channels, and what somebody may do there.
 // Only single requests; the bot's own connection is another process.
 
 const LIFETIME_MS = 5 * 60 * 1000;
+// Somebody choosing a channel has often just made it, or just gave the bot a permission.
+const FRESH_MS = 10 * 1000;
+
+const VIEW_CHANNEL = 1n << 10n;
+const CATEGORY = 4;
+// Voice and stage.
+const VOICE = [2, 13];
 
 interface GuildInfo {
 	id: string;
 	name: string;
 	icon: string | null;
 	members: number | null;
+}
+
+interface ChannelAccess {
+	id: string;
+	name: string;
+	type: number;
+	parentId: string | null;
+	// Everybody in the server can see it.
+	public: boolean;
+	// The person who asks can see it.
+	visible: boolean;
+	// What the bot may do there.
+	bot: bigint;
 }
 
 // rest: discord.js' REST client, which waits its turn when Discord limits requests.
@@ -50,7 +72,35 @@ function createDirectory(rest: { get: (route: `/${string}`, options?: Json) => P
 		return managedGuilds([{ ...found, owner: found.owner_id === userId, permissions }])[0] ?? null;
 	}
 
-	return { guild, access };
+	// Every channel, in Discord's order, and what the bot may do in the server as a whole.
+	const fresh = createCache<{ bot: bigint; channels: ChannelAccess[] } | null>(FRESH_MS);
+	const channels = (id: string, userId: string) => fresh(`${id} ${userId}`, async () => {
+		const me = await members('me', () => read('/users/@me'));
+		const [found, list, bot, person] = await Promise.all([
+			read(`/guilds/${id}`), read(`/guilds/${id}/channels`), me && read(`/guilds/${id}/members/${me.id}`), read(`/guilds/${id}/members/${userId}`),
+		]);
+		if (!found || !list || !bot || !person) return null;
+		const can = (member: { id: string; roles: string[] }, channel: Json) => permissionsOf(found, member, channel);
+		const sees = (member: { id: string; roles: string[] }, channel: Json) => allows(can(member, channel), VIEW_CHANNEL);
+		const positions = new Map<string, number>(list.map((channel: Json) => [channel.id, channel.position]));
+		// Text before voice; channels without a category come first.
+		const order = ({ parent_id: parent, type, position }: Json) => [type === CATEGORY ? position : parent ? positions.get(parent) ?? -1 : -1, type === CATEGORY ? -1 : Number(VOICE.includes(type)), position];
+		const compare = (a: number[], b: number[]) => a.map((value, i) => value - b[i]).find(Boolean) ?? 0;
+		return {
+			bot: permissionsOf(found, { id: me.id, roles: bot.roles }),
+			channels: [...list].sort((a, b) => compare(order(a), order(b))).map((channel: Json) => ({
+				id: channel.id,
+				name: channel.name,
+				type: channel.type,
+				parentId: channel.parent_id ?? null,
+				public: sees({ id: '', roles: [] }, channel),
+				visible: sees({ id: userId, roles: person.roles }, channel),
+				bot: can({ id: me.id, roles: bot.roles }, channel),
+			})),
+		};
+	});
+
+	return { guild, access, channels };
 }
 
 type Directory = ReturnType<typeof createDirectory>;
@@ -58,4 +108,4 @@ type Directory = ReturnType<typeof createDirectory>;
 const api = { createDirectory };
 module.exports = api;
 export type Api = typeof api;
-export type { Directory, GuildInfo };
+export type { ChannelAccess, Directory, GuildInfo };

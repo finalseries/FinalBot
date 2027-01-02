@@ -7,7 +7,7 @@ function setup(options = {}) {
 	const exits = [];
 	const logged = [];
 	const record = (...args) => logged.push(args.join(' '));
-	const lifecycle = createLifecycle({ exit: (code) => exits.push(code), log: { log: record, warn: record, error: record }, ...options });
+	const lifecycle = createLifecycle({ exit: (code) => exits.push(code), log: { info: record, warn: record, error: record }, ...options });
 	return { ...lifecycle, exits, logged };
 }
 

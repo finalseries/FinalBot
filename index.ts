@@ -1,5 +1,7 @@
 import type { Json } from './services/types.ts';
 require('./services/env.ts');
+const { createLogger, installLogFormat }: import('./services/logger.ts').Api = require('./services/logger.ts');
+installLogFormat();
 // Node's fetch tries each of a host's addresses for only 250 ms; from the home network some hosts
 // behind Cloudflare take longer to connect (OpenDota about 280 ms), which failed every attempt.
 require('node:net').setDefaultAutoSelectFamilyAttemptTimeout(2000);
@@ -70,10 +72,13 @@ const { collectCommands }: import('./host/collectCommands.ts').Api = require('./
 const { watchGateway }: import('./host/gateway.ts').Api = require('./host/gateway.ts');
 const { createInteractionHandler }: import('./host/interactions.ts').Api = require('./host/interactions.ts');
 const { syncCommands }: import('./host/registerCommands.ts').Api = require('./host/registerCommands.ts');
+
+const log = createLogger('bot');
 const { commands, host } = collectCommands();
 for (const intent of host.intents) {
 	if (!clientIntents.includes(intent)) clientIntents.push(intent);
 }
+clientPartials.push(...host.partials);
 
 const client = new Client({
 	intents: clientIntents,
@@ -99,7 +104,7 @@ async function reportPortfolioToAdmin() {
 		await reportPortfolio(await getPortfolioSnapshot('all'));
 	}
 	catch (error) {
-		console.warn('Portfolio report to the admin failed:', error.message);
+		log.warn('Portfolio report to the admin failed:', error.message);
 	}
 }
 
@@ -108,24 +113,24 @@ async function reportDependenciesToAdmin() {
 		await reportDependencies(ADMIN_PROJECT, await collectDependencies());
 	}
 	catch (error) {
-		console.warn('Dependency report to the admin failed:', error.message);
+		log.warn('Dependency report to the admin failed:', error.message);
 	}
 }
 
 async function syncGuildsToAdmin() {
 	const guilds = client.guilds.cache.filter((guild) => guild.available);
 	const synced = await syncGroups('discord', guilds.map(toAdminGroup));
-	if (synced) console.log(`Synced ${synced.length} servers to the admin.`);
+	if (synced) log.info(`Synced ${synced.length} servers to the admin.`);
 }
 
 // The distinction between `client: Client<boolean>` and `readyClient: Client<true>` is important for TypeScript developers.
 // It makes some properties non-nullable.
 client.once(Events.ClientReady, async (readyClient) => {
-	console.log(`Ready! Logged in as ${readyClient.user.tag}`);
+	log.info(`Ready! Logged in as ${readyClient.user.tag}`);
 	syncCommands({ rest: readyClient.rest, clientId: readyClient.application.id, guildId: process.env.GUILD_ID || undefined, commands });
-	for (const line of describeFeatures()) console.log(line);
+	for (const line of describeFeatures()) createLogger('setup').info(line);
 	if (mediaAutoDownloadEnabled) {
-		console.log(`Media link auto-parse: ${client.autoParseChannels.size} subscribed channel(s).`);
+		log.info(`Media link auto-parse: ${client.autoParseChannels.size} subscribed channel(s).`);
 	}
 	if (adminApiEnabled) {
 		await syncGuildsToAdmin();
@@ -143,7 +148,7 @@ client.once(Events.ClientReady, async (readyClient) => {
 		cron.schedule(process.env.MOVIE_CRON || '0 10 * * *', () => runDailyMovies(readyClient), {
 			timezone: process.env.MOVIE_TIMEZONE || 'Asia/Taipei',
 		});
-		console.log('Daily movie recommendations are enabled.');
+		log.info('Daily movie recommendations are enabled.');
 	}
 
 	for (const onReady of host.onReady) onReady(readyClient);
@@ -169,17 +174,17 @@ if (mediaAutoDownloadEnabled) {
 		if (message.guildId) reportActivity('discord', message.guildId);
 		if (!shouldAutoParse(message, client.autoParseChannels)) return;
 
-		await autoParseMessage(message).catch((error) => console.warn('Auto-parse failed:', error.message));
+		await autoParseMessage(message).catch((error) => log.warn('Auto-parse failed:', error.message));
 	});
 }
 
 if (magnetConfig.enabled) {
 	client.on(Events.MessageCreate, (message) =>
 		handleMagnetMessage(message, magnetConfig, magnetState).catch((error) =>
-			console.warn('Magnet handler failed:', error.message),
+			log.warn('Magnet handler failed:', error.message),
 		),
 	);
-	console.log('Magnet hand-off is enabled.');
+	log.info('Magnet hand-off is enabled.');
 }
 
 client.commands = new Collection();
@@ -211,8 +216,8 @@ onShutdown('disconnect', () => {
 	return client.destroy();
 });
 
-if (!process.env.TOKEN) console.error('TOKEN is not set. Copy .env.example to .env and fill it in (see README).');
+if (!process.env.TOKEN) log.error('TOKEN is not set. Copy .env.example to .env and fill it in (see README).');
 client.login(process.env.TOKEN).catch((error) => {
-	console.error('Could not log in to Discord:', error);
+	log.error('Could not log in to Discord:', error);
 	shutdown('login failed', 1);
 });

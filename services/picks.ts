@@ -1,6 +1,7 @@
 import type { Json } from './types.ts';
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, StringSelectMenuBuilder, StringSelectMenuOptionBuilder }: typeof import('discord.js') = require('discord.js');
 const admin: import('./adminApi.ts').Api = require('./adminApi.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
 
 type Filters = Record<string, Json>;
 type PickId = string | number;
@@ -39,6 +40,7 @@ function createPicks(
 	explain: (error: Json) => string | null,
 	unrated: ((title: string) => string)[],
 ) {
+	const log = createLogger(kind);
 	const prefix = kind === 'movie' ? 'pick' : 'apick';
 	const base = kind === 'movie' ? '/picks' : '/anime-picks';
 	const path = (userId: string) => `${base}/${part(userId)}`;
@@ -67,7 +69,7 @@ function createPicks(
 			);
 			if (matches.length !== 1) throw error;
 			const [fresh] = matches;
-			console.warn(`[${kind}] Recovered pick for ${userId} after timeout.`);
+			log.warn(`Recovered pick for ${userId} after timeout.`);
 			return { ...fresh.card, pickId: fresh.pickId, mode: fresh.mode, modeLabel: fresh.modeLabel, reason: fresh.reason, remainingToday: listed.remainingToday, bonusLeft: listed.bonus };
 		}
 	}
@@ -129,7 +131,7 @@ function createPicks(
 
 	function logPick(userId: string, card: Json, next: boolean) {
 		const id = kind === 'movie' ? card.tmdbId : card.anilistId;
-		console.info(`[${kind}] ${next ? 'Next pick' : 'Pick'} for ${userId}: ${card.mode} → ${card.title} (${id}), ${card.remainingToday} left today`);
+		log.info(`${next ? 'Next pick' : 'Pick'} for ${userId}: ${card.mode} → ${card.title} (${id}), ${card.remainingToday} left today`);
 	}
 
 	async function recommend(userId: string, filters: Filters, show: Show) {
@@ -145,7 +147,7 @@ function createPicks(
 		}
 		catch (error) {
 			const text = explain(error);
-			if (!text) console.warn(`[${kind}] Recommend failed:`, error.message);
+			if (!text) log.warn('Recommend failed:', error.message);
 			await interaction.editReply(text ?? '推荐失败了，请稍后再试。');
 		}
 	}
