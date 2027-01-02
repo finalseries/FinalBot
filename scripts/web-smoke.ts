@@ -219,6 +219,16 @@ async function main() {
 		await until('不再保存记录？');
 		await picture('log-settings-confirm');
 		await press(button('取消'));
+		await send('Page.navigate', { url: `${base}${ANIME}/log/settings` });
+		await until('永久');
+		await press('document.querySelector("[aria-label=\'保存多久\']")');
+		await press(option('1 年'));
+		await until('只保存 1 年？');
+		// Clicked twice: the second one lands while the question fades out.
+		await run(`(async () => { const yes = ${button('删除')}; yes.click(); await new Promise((done) => { setTimeout(done, 60); }); yes.click(); })()`);
+		await until('1 年');
+		await new Promise((done) => { setTimeout(done, 500); });
+		if (await run('document.querySelector("[role=alert]")?.textContent ?? ""')) problems.push('a double click on delete shows an error');
 		await send('Page.navigate', { url: `${base}${ANIME}/log` });
 		await until('日志设定变更（网页）');
 		await until('永久保存');

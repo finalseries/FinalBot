@@ -133,10 +133,15 @@ const length = (days: number) => (days === FOREVER ? Infinity : days);
 function Keeping({ guildId, settings: { keepDays, keepChoices, keepDefault, isAdmin } }: { guildId: string; settings: Settings }) {
 	const save = useChangeLog(guildId);
 	// Waits for a yes: these entries are gone for good.
-	const [asking, setAsking] = useState<number | null>(null);
+	const [asking, setAsking] = useState(false);
+	const [wanted, setWanted] = useState(0);
 	const nameOf = (days: number) => keepChoices.find((choice) => choice.days === days)?.name ?? '';
 	const now = save.isPending && 'keepDays' in save.variables ? save.variables.keepDays : keepDays;
-	const choose = (days: number) => (length(days) < length(keepDays) ? setAsking(days) : save.mutate({ keepDays: days }));
+	const choose = (days: number) => {
+		if (length(days) >= length(keepDays)) return save.mutate({ keepDays: days });
+		setWanted(days);
+		setAsking(true);
+	};
 	return (
 		<Group
 			title="网页上的记录"
@@ -157,16 +162,18 @@ function Keeping({ guildId, settings: { keepDays, keepChoices, keepDefault, isAd
 				</Row>
 			)}
 			<Confirm
-				open={asking !== null}
-				title={asking ? `只保存 ${nameOf(asking)}？` : '不再保存记录？'}
+				open={asking}
+				title={wanted ? `只保存 ${nameOf(wanted)}？` : '不再保存记录？'}
 				action="删除"
-				onClose={() => setAsking(null)}
+				onClose={() => setAsking(false)}
 				onConfirm={() => {
-					save.mutate({ keepDays: asking! });
-					setAsking(null);
+					// The second click of a double click, while it fades out.
+					if (!asking) return;
+					save.mutate({ keepDays: wanted });
+					setAsking(false);
 				}}
 			>
-				{asking ? '更早的记录会马上删除，无法恢复。' : '网页上的记录会马上全部删除，无法恢复。已经发到 Discord 的不受影响。'}
+				{wanted ? '更早的记录会马上删除，无法恢复。' : '网页上的记录会马上全部删除，无法恢复。已经发到 Discord 的不受影响。'}
 			</Confirm>
 		</Group>
 	);
