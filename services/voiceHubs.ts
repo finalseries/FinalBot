@@ -150,6 +150,24 @@ function handleVoiceStateUpdate(oldState: import('discord.js').VoiceState, newSt
 // Catches up on what happened while the bot was offline: rooms left empty get deleted, people
 // waiting in a hub get their room, and channels deleted meanwhile are forgotten.
 function resumeAfterRestart(client: import('discord.js').Client) {
+	// channel.members scans the whole guild. Share one snapshot only for this synchronous
+	// recovery pass. The deletion timer still checks live membership before deleting.
+	const occupiedByGuild = new Map<string, Set<string>>();
+	function hasMembers(room: VoiceBasedChannel) {
+		const { guild } = room;
+		const states = guild?.voiceStates?.cache;
+		if (!states) return room.members.size > 0;
+		let occupied = occupiedByGuild.get(guild.id);
+		if (!occupied) {
+			occupied = new Set<string>();
+			for (const state of states.values()) {
+				if (state.channelId && state.member) occupied.add(state.channelId);
+			}
+			occupiedByGuild.set(guild.id, occupied);
+		}
+		return occupied.has(room.id);
+	}
+
 	for (const [channelId, guildId] of [...hubs, ...rooms]) {
 		const guild = client.guilds.cache.get(guildId);
 		// An unavailable guild (Discord outage) still has its channels; check again next restart.
@@ -159,7 +177,7 @@ function resumeAfterRestart(client: import('discord.js').Client) {
 			forget(channelId);
 			continue;
 		}
-		if (rooms.has(channelId) && channel.members.size === 0) {
+		if (rooms.has(channelId) && !hasMembers(channel)) {
 			scheduleDelete(channel);
 		}
 		if (hubs.has(channelId)) {
