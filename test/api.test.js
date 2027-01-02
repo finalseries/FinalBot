@@ -23,7 +23,7 @@ const guild = (id, name) => ({
 });
 const MEMBERS = { [OWNER]: [], [MANAGER]: ['manage'], [ADMIN]: ['admin'], [MEMBER]: [], [SHY]: [] };
 
-async function start(t, { keys = [KEY], discord, now } = {}) {
+async function start(t, { keys = [KEY], discord, now, storeNow } = {}) {
 	const asked = [];
 	const refuse = (status) => Promise.reject(Object.assign(new Error(`HTTP ${status}`), { status }));
 	const rest = {
@@ -37,7 +37,7 @@ async function start(t, { keys = [KEY], discord, now } = {}) {
 		},
 	};
 	const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'finalbot-api-'));
-	const store = createStore(':memory:', { timeZone: 'Asia/Taipei' });
+	const store = createStore(':memory:', { timeZone: 'Asia/Taipei', now: storeNow });
 	for (const id of [GUILD, OTHER, GONE, OFF]) store.turnOn(id);
 	store.turnOff(OFF);
 	const hour = Math.floor(Date.now() / 3600000);
@@ -163,6 +163,52 @@ test('the list reads the guild scope once and validates viewer even with no guil
 	for (const id of [GUILD, OTHER, GONE]) store.turnOff(id);
 	assert.deepEqual((await get('/guilds')).body, []);
 	assert.equal((await get('/guilds?viewer=bad')).status, 400);
+});
+
+test('guild descriptions skip full settings, but the settings route still reads them', async (t) => {
+	const { get, store } = await start(t);
+	const counter = { channelId: OPEN, kind: 'messages', template: '{count}', days: 14 };
+	store.addCounter(GUILD, counter);
+	const since = new Date(store.guildConfig(GUILD).since).toISOString();
+	const config = t.mock.method(store, 'guildConfig');
+	assert.equal((await get('/guilds')).body[0].since, since);
+	assert.equal((await get(`/guilds/${GUILD}`)).body.since, since);
+	assert.equal((await get(`/users/${MEMBER}`)).body.guilds[0].guild.since, since);
+	assert.equal(config.mock.callCount(), 0);
+	assert.deepEqual((await get(`/guilds/${GUILD}/settings`)).body.statistics.counters, [counter]);
+});
+
+test('the list keeps its original scope and order but reads since after the directory responds', async (t) => {
+	let at = 1000;
+	const { get, store } = await start(t, {
+		storeNow: () => at,
+		discord: async (route) => {
+			const id = route.split('/')[2];
+			if (id === GUILD) {
+				await new Promise(setImmediate);
+				store.turnOff(GUILD);
+				store.deleteGuild(OTHER);
+				at = 2000;
+				store.turnOn(OTHER);
+			}
+			return guild(id, id);
+		},
+	});
+	store.turnOff(GONE);
+	const list = async () => (await get('/guilds')).body.map(({ id, since }) => [id, Date.parse(since)]);
+	assert.deepEqual(await list(), [[GUILD, 1000], [OTHER, 2000]]);
+	assert.deepEqual(await list(), [[OTHER, 2000]]);
+});
+
+test('a guild deleted during directory lookup still makes the request unavailable', async (t) => {
+	t.mock.method(console, 'warn', () => undefined);
+	const { get, store } = await start(t, { discord: async () => {
+		store.deleteGuild(GUILD);
+		return guild(GUILD, 'First');
+	} });
+	const { status, body } = await get(`/guilds/${GUILD}`);
+	assert.deepEqual([status, body], [502, { error: 'unavailable' }]);
+	assert.equal((await get(`/guilds/${GUILD}`)).status, 404);
 });
 
 test('servers: all of them, or the ones a viewer manages', async (t) => {

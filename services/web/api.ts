@@ -16,7 +16,7 @@ import type { Directory, GuildInfo } from './directory.ts';
 // makes one on the web page, which opens that server. With ?viewer= a program lets the bot decide
 // what that Discord user may see.
 
-type Numbers = Pick<Store, 'apiKeyGuild' | 'enabledGuilds' | 'guildConfig' | 'overview' | 'heatmap' | 'top' | 'isPrivate' | 'isPublicChannel' | 'timezoneName' | 'timeZone'>;
+type Numbers = Pick<Store, 'apiKeyGuild' | 'enabledGuilds' | 'guildConfig' | 'guildSince' | 'overview' | 'heatmap' | 'top' | 'isPrivate' | 'isPublicChannel' | 'timezoneName' | 'timeZone'>;
 
 const NUMBERS_MS = 30 * 1000;
 const MAX_DAYS = 365;
@@ -128,7 +128,7 @@ function createApi({ keys, store, directory, dataDir, server = '', now = Date.no
 		return { id, ...found };
 	}
 
-	const describe = (guild: GuildInfo) => ({ ...guild, since: new Date(store.guildConfig(guild.id)!.since).toISOString() });
+	const describe = (guild: GuildInfo) => ({ ...guild, since: new Date(store.guildSince(guild.id)).toISOString() });
 
 	// ?user= and ?channel=. Somebody in privacy mode has no numbers of their own, and a channel that isn't
 	// public is only there for a viewer who sees every channel.
