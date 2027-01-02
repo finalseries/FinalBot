@@ -2,7 +2,7 @@ const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 const { createHost }: HostModule = require('./createHost.ts');
 
-const host = createHost([require('../plugins/ping.ts'), require('../plugins/report.ts'), require('../plugins/stats.ts')]);
+const host = createHost([require('../plugins/ping.ts'), require('../plugins/report.ts'), require('../plugins/stats.ts'), require('../plugins/logger.ts')]);
 
 function collectCommands() {
 	const commands = new Map<string, BotCommand>();

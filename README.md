@@ -88,6 +88,20 @@
   - `/stats-admin off` 停止记录，`delete` 删除全部资料。
   - 网页版：用 Discord 登录后，有「管理服务器」权限的人可以看总览、讯息、语音（每日走势、热力图、成员、频道与游戏排行、在线人数）。[设好](#统计网页)后，`/stats server` 会给管理员一个「在网页看」的按钮。「API」页可以产生密钥，让自己的网站或程式读取这个服务器的统计，见 [API 说明](docs/api.md)。其他设置仍用指令改。
   - `/voice-hub` 开出来的临时频道算在入口频道头上。
+- **服务器日志**（每个服务器默认关闭，有「管理服务器」权限的人用 `/logger on channel:#频道` 开启）：把服务器里发生的事发到指定的文字频道。可以用 `category` 只开一类，或让每一类发到不同频道。
+
+  | 类别 | 记录什么 | 另外需要 |
+  |---|---|---|
+  | 讯息 | 删除、批量删除（原文放在附件）、编辑前后、置顶 | 原文和编辑：Message Content Intent；是谁删的、置顶：「查看审核日志」权限 |
+  | 成员 | 加入、离开、改名；昵称和身分组变更、加入机器人 | 加入、离开、改名：Server Members Intent；其余：「查看审核日志」权限 |
+  | 管理 | 封禁、解封、踢出、禁言、移动或中断语音、AutoMod，附操作者和理由 | 「查看审核日志」权限 |
+  | 语音 | 进入、切换、离开语音频道；频道状态 | 频道状态：「查看审核日志」权限 |
+  | 服务器 | 频道、讨论串、频道权限、身分组、邀请、Webhook、表情、活动、服务器设置等的变更 | 「查看审核日志」权限 |
+
+  - 讯息原文只发到日志频道，bot 不另外存档。日志频道请设成只有管理员看得到：非公开频道里被删的讯息也会发到那里。
+  - `/logger ignore add` 不记录某个频道或分类的讯息和语音，底下的讨论串也一起排除。
+  - `/logger status` 查看设定，也会列出目前缺什么权限或 intent；`/logger off` 停止记录。
+  - bot 只记得启动之后看过的讯息（每个频道最近 200 则），更早的讯息被删时只知道频道和时间。机器人发的讯息、bot 自己做的事（例如动态语音频道）不记。
 - **回报 bot 问题**（设了 `FEEDBACK_WEBHOOK_URL` 和 `FEEDBACK_WEBHOOK_SECRET` 才开启）：bot 发出的结果有问题时（空影片、发错片、解析失败、没回应），任何人都可以右键那条讯息 →「应用 → 回报 bot 问题」，或按失败讯息下的「回报」按钮，或用 `/report <链接>`，选症状、写几句话、选填截图。bot 回一个只有你看得到的编号，并把报告整理成固定格式（含你写的话与截图链接），经签章 webhook 交给 OpenBot。这一期只负责收件。
 - **电影推荐**（需要作者的后台，自己架设时没有）：先到 [yohaneowo.com/connect/discord](https://yohaneowo.com/connect/discord) 用 Discord 登录（已经用 Google 登录着的会直接把 Discord 关联上去），再授权 Trakt 帐号、选观影地区建立观影档案；然后在 Discord 用 `/movie subscribe` 开启每日推荐。另外 `/movie recommend` 随时可以随机推荐一部你没看过的电影（可选类型、年代、最长片长），每天 3 部（含「换一部」）；按「想看」会加进你的 Trakt 想看列表，按「看过了」会检查你有没有评分，没有就请你当场打分并写进 Trakt。每天早上 10 点（台湾时间）：
   1. 之前以「即将上映」推荐过、现在上映了的电影，加进今天的提醒；
@@ -117,10 +131,11 @@
 |---|---|---|---|
 | Guilds | 否 | 一直需要 | slash 命令、频道 |
 | Guild Voice States | 否 | 一直需要 | 知道谁在哪个语音频道（动态语音频道、服务器统计） |
-| **Message Content Intent** | ✅ | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 读取消息中的影片链接、磁力链接 |
+| **Message Content Intent** | ✅ | `MEDIA_AUTO_DOWNLOAD=true`、磁力转交已开启，或 `LOGGER_CONTENT_INTENT=true` | 读取消息中的影片链接、磁力链接；服务器日志的讯息原文 |
 | Direct Messages | 否 | `MEDIA_AUTO_DOWNLOAD=true` 或磁力转交已开启 | 接收私信的消息事件 |
-| Guild Messages | 否 | 一直需要 | 服务器统计：数讯息，读不到内容 |
-| **Server Members Intent** | ✅ | `STATS_MEMBERS_INTENT=true` | 服务器统计：加入与离开的人数 |
+| Guild Messages | 否 | 一直需要 | 服务器统计：数讯息，读不到内容；服务器日志：讯息被删 |
+| Guild Moderation | 否 | 一直需要 | 服务器日志：审核日志里的新纪录 |
+| **Server Members Intent** | ✅ | `STATS_MEMBERS_INTENT=true` 或 `LOGGER_MEMBERS_INTENT=true` | 服务器统计：加入与离开的人数；服务器日志：加入、离开、改名 |
 | **Presence Intent** | ✅ | `STATS_PRESENCE_INTENT=true` | 服务器统计：闲置与勿扰人数、大家玩的游戏 |
 
 `/x` 和「解析链接」不需要任何特权 intent，自动解析只处理已订阅的服务器频道；磁力私信转交独立启用。
@@ -135,14 +150,15 @@
 |---|---|
 | 查看频道 | 读取频道 |
 | 发送消息 | 影片回复 |
-| 嵌入链接 | 资产查询的 Embed |
-| 附加文件 | 上传影片 |
+| 嵌入链接 | 资产查询的 Embed、服务器日志 |
+| 附加文件 | 上传影片；服务器日志：批量删除的讯息原文 |
 | 阅读消息历史 | 回复（reply）原消息 |
 | 添加反应 | 可选：在耗时较长的解析期间显示 ⏳ |
 | 管理消息 | 可选：自动解析成功后删除原链接消息；没有这个权限时只是不删除 |
 | 管理频道 | 动态语音：建立入口和临时语音频道、删除空频道；服务器统计：建立和更新计数频道 |
 | 连接 | 动态语音：把人移进频道时 bot 本身要能连接那个频道 |
 | 移动成员 | 动态语音：把进入入口的人移到新频道 |
+| 查看审核日志 | 可选：服务器日志的管理操作、服务器变更，以及是谁删了讯息 |
 | 管理身份组 | 可选：服务器统计的活跃身分组；bot 的身份组要排在它们上面 |
 
 权限在服务器里设置，不需要回 Developer Portal。bot 已经在服务器里的话，直接修改它的身份组即可。
@@ -152,10 +168,10 @@
 把 `<CLIENT_ID>` 换成该 bot 的 Application ID：
 
 ```
-https://discord.com/oauth2/authorize?client_id=<CLIENT_ID>&scope=bot+applications.commands&permissions=17951760
+https://discord.com/oauth2/authorize?client_id=<CLIENT_ID>&scope=bot+applications.commands&permissions=17951888
 ```
 
-`17951760` 包含上表除了「管理身份组」以外的权限；要用活跃身分组的话用 `286387216`。不需要删除原链接的话，用 `17943568`（不含管理消息）。
+`17951888` 包含上表除了「管理身份组」以外的权限；要用活跃身分组的话用 `286387344`。不需要删除原链接的话，用 `17943696`（不含管理消息）。
 bot 已经在服务器里的话，不用重新邀请，直接在它的身份组加上「管理频道」「连接」「移动成员」即可。
 
 ### 用户安装（在和朋友的私信里使用）
@@ -255,6 +271,7 @@ tunnel 有两种模式：
 | `LINKHUB_API_URL` / `LINKHUB_API_KEY` | | 作者的影片解析服务，没有公开。不设就直接用 bot 自己的解析 |
 | `ADMIN_API_URL` / `ADMIN_API_TOKEN` | | 作者的私人后台，没有公开。不设就没有电影、动漫、DotaHub、`/owner` 和运行日志上报 |
 | `STATS_MEMBERS_INTENT` / `STATS_PRESENCE_INTENT` | | 设为 `true` 才记录加入／离开人数、状态与游戏。要先在 Developer Portal 打开对应的特权 intent，否则 bot 登录失败 |
+| `LOGGER_CONTENT_INTENT` / `LOGGER_MEMBERS_INTENT` | | 服务器日志（`/logger`）：设为 `true` 才记录讯息原文与编辑、成员加入／离开／改名。其他功能已经开了同一个 intent 时不用再设。要先在 Developer Portal 打开对应的特权 intent，否则 bot 登录失败 |
 | `WEB_PUBLIC_URL` | 网页 ✅ | 统计网页的公开网址，例如 `https://bot.example.com`；本机是 `http://localhost:8788` |
 | `DISCORD_CLIENT_SECRET` | 网页 ✅ | Developer Portal → OAuth2 的 Client Secret，网页登录用 |
 | `WEB_SESSION_SECRET` | | 加密登录 cookie 的随机字串，至少 32 个字元。不填就自动产生一个存在 `DATA_DIR`；换掉就会让所有人重新登录 |

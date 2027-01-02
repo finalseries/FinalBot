@@ -5,8 +5,10 @@ const { createHash } = require('node:crypto');
 for (const name of ['ADMIN_API_URL', 'ADMIN_API_TOKEN', 'BINANCE_API_KEY', 'BINANCE_SECRET', 'FEEDBACK_WEBHOOK_SECRET']) process.env[name] = 'test';
 process.env.STATS_MEMBERS_INTENT = 'false';
 process.env.STATS_PRESENCE_INTENT = 'false';
+process.env.LOGGER_CONTENT_INTENT = 'false';
+process.env.LOGGER_MEMBERS_INTENT = 'false';
 process.env.FEEDBACK_WEBHOOK_URL = 'https://openbot.test/hook';
-const { GatewayIntentBits } = require('discord.js');
+const { GatewayIntentBits, Partials } = require('discord.js');
 const { createHost } = require('../host/createHost.ts');
 const { collectCommands, host } = require('../host/collectCommands.ts');
 const { getFeature } = require('../services/botReport.ts');
@@ -14,6 +16,7 @@ const { getFeature } = require('../services/botReport.ts');
 const baseline = {
 	'anime global': 'd69703e521e2a8912437b7985179c71792338d1083650183d087c5c30d0f1a02',
 	'auto-parse global': 'e2d62d17f8427b74c8ea08e6fb5917c07e66601dda6bb7915758e089fb585856',
+	'logger global': 'fee80e1548ed39803d9d2aa30457cb05adebc98f2f64338087c7f7497566b1e9',
 	'movie global': 'b0921501cbc6c026f7e3aabe44ae3673f4828c0bff213c0b6226ed3695881758',
 	'owner global': '5a0832fa1b1e9a75936aa6fcf69ad0cffbc4569ef78186a13706cb2d30ee1e73',
 	'解析链接 global': '5d2d4aed6a951729832b9c78779ae9e6fbb75daca25fb89b64fd42a39a950bc2',
@@ -41,7 +44,8 @@ test('command names, scopes and serialized definitions match the original regist
 test('ping works as a guild command and the loaded plugins add no privileged intents', async () => {
 	const loaded = collectCommands();
 	assert.equal(loaded.host, host);
-	assert.deepEqual(host.intents, [GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates]);
+	assert.deepEqual([...new Set(host.intents)], [GatewayIntentBits.GuildMessages, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildModeration]);
+	assert.deepEqual(host.partials, [Partials.Message]);
 	const ping = loaded.commands.find((command) => command.data.name === 'ping');
 	const replies = [];
 	await ping.execute({ reply: async (text) => replies.push(text) });

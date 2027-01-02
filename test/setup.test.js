@@ -44,7 +44,7 @@ test('with only a token, commands that need more are not offered', () => {
 	const names = (env) => JSON.parse(execFileSync(process.execPath, ['--disable-warning=ExperimentalWarning', '-e', script], {
 		cwd: ROOT, encoding: 'utf8', env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env },
 	}).trim().split('\n').at(-1));
-	assert.deepEqual(names({}), ['auto-parse', 'ping', 'stats', 'stats-admin', 'user', 'voice-hub', 'x', '解析链接']);
+	assert.deepEqual(names({}), ['auto-parse', 'logger', 'ping', 'stats', 'stats-admin', 'user', 'voice-hub', 'x', '解析链接']);
 	const withKeys = names({ BYBIT_API_KEY: 'k', BYBIT_SECRET: 's', ADMIN_API_URL: 'http://admin.test', ADMIN_API_TOKEN: 't' });
 	assert.ok(['portfolio', 'movie', 'anime', 'owner'].every((name) => withKeys.includes(name)));
 });
