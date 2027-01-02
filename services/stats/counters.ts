@@ -17,19 +17,19 @@ const COUNTER_KINDS: Record<string, { label: string; template: string; stat?: 'm
 
 const formatCount = (value: number) => Math.round(value).toLocaleString('en-US');
 
-async function counterValue(guild: Guild, { kind, days }: Pick<CounterConfig, 'kind' | 'days'>): Promise<number | null> {
+async function counterValue(guild: Guild, { kind, days }: Pick<CounterConfig, 'kind' | 'days'>, totals?: Map<string, number>): Promise<number | null> {
 	const stat = COUNTER_KINDS[kind]?.stat;
 	if (stat) {
-		const overview = getStore().overview(guild.id, days);
-		return stat === 'voiceSeconds' ? overview.voiceSeconds / 3600 : overview.messages;
+		const value = getStore().counterTotal(guild.id, stat, days, totals);
+		return stat === 'voiceSeconds' ? value / 3600 : value;
 	}
 	if (kind === 'voice') return guild.voiceStates.cache.filter((state) => state.channelId && !state.member?.user.bot).size;
 	if (guild.approximateMemberCount === null) await guild.client.guilds.fetch({ guild: guild.id, withCounts: true, force: true });
 	return kind === 'online' ? guild.approximatePresenceCount : guild.approximateMemberCount;
 }
 
-async function counterName(guild: Guild, counter: Pick<CounterConfig, 'kind' | 'days' | 'template'>) {
-	const value = await counterValue(guild, counter);
+async function counterName(guild: Guild, counter: Pick<CounterConfig, 'kind' | 'days' | 'template'>, totals?: Map<string, number>) {
+	const value = await counterValue(guild, counter, totals);
 	return value === null ? null : counter.template.replaceAll('{count}', formatCount(value)).slice(0, 100);
 }
 
@@ -55,6 +55,7 @@ async function createCounter(guild: Guild, counter: Omit<CounterConfig, 'channel
 }
 
 async function updateCounters(guild: Guild, config: GuildConfig) {
+	const totals = new Map<string, number>();
 	for (const counter of config.counters) {
 		const channel = guild.channels.cache.get(counter.channelId);
 		if (!channel) {
@@ -63,7 +64,7 @@ async function updateCounters(guild: Guild, config: GuildConfig) {
 			continue;
 		}
 		try {
-			const name = await counterName(guild, counter);
+			const name = await counterName(guild, counter, totals);
 			if (name && name !== channel.name) await channel.setName(name);
 		}
 		catch (error) {
