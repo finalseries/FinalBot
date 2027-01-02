@@ -1,4 +1,6 @@
 const { DATA_DIR, applicationId }: import('./services/env.ts').Api = require('./services/env.ts');
+const { createLogger, installLogFormat }: import('./services/logger.ts').Api = require('./services/logger.ts');
+installLogFormat();
 // The web page of the server statistics (docs/stats-dashboard.md). Runs as its own process next to the
 // Discord and LINE bots; it never opens the bot's connection to Discord, and only reads the files the Discord
 // bot writes (same DATA_DIR). It also answers other programs (docs/api.md).
@@ -13,6 +15,8 @@ const { sessionSecret }: import('./services/web/session.ts').Api = require('./se
 
 const { homepage }: { homepage: string } = require('./package.json');
 
+const log = createLogger('web');
+
 installProcessHandlers();
 
 const port = Number(process.env.WEB_PORT) || 8788;
@@ -23,11 +27,11 @@ const clientSecret = process.env.DISCORD_CLIENT_SECRET;
 const missing = Object.entries({ WEB_PUBLIC_URL: publicUrl, DISCORD_CLIENT_SECRET: clientSecret, 'CLIENT_ID (or TOKEN)': clientId })
 	.filter(([, value]) => !value)
 	.map(([name]) => name);
-if (missing.length) console.warn(`[web] Nobody can sign in yet, not set: ${missing.join(', ')}.`);
+if (missing.length) log.warn(`Nobody can sign in yet, not set: ${missing.join(', ')}.`);
 
 function apiForOtherPrograms() {
 	if (!process.env.TOKEN) {
-		console.warn('[web] The API stays off: it needs TOKEN to ask Discord about servers.');
+		log.warn('The API stays off: it needs TOKEN to ask Discord about servers.');
 		return null;
 	}
 	const { REST }: typeof import('discord.js') = require('discord.js');
@@ -45,7 +49,7 @@ const app = createWebApp({
 	sourceUrl: process.env.SOURCE_URL || homepage,
 	api: apiForOtherPrograms(),
 });
-const server = app.listen(port, () => console.log(`[web] Listening on port ${port}.`));
+const server = app.listen(port, () => log.info(`Listening on port ${port}.`));
 onShutdown('disconnect', () => new Promise((resolve) => {
 	server.close(resolve);
 }));

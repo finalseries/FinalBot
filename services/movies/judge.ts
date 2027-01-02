@@ -3,6 +3,9 @@ import type { Candidate, Taste, Verdict } from './types.ts';
 const { directors, topCast }: import('./tmdb.ts').Api = require('./tmdb.ts');
 const { describeTaste }: import('./taste.ts').Api = require('./taste.ts');
 const { aiEnabled, callTool }: import('./claude.ts').Api = require('./claude.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // Asks Claude which of the pre-ranked candidates this user would enjoy, why, and which of their
 // favourite people (if any) to feature. Each candidate comes with targeted evidence: the user's
@@ -142,7 +145,7 @@ async function judgeCandidates(taste: Taste, candidates: Candidate[], feedback: 
 		// Nothing gets recorded, so the same candidates are judged again next run.
 		throw new Error('AI answered without a verdicts list');
 	}
-	console.log(`[movie] AI judged ${input.verdicts.length} movie(s) with ${MODEL}`);
+	log.info(`AI judged ${input.verdicts.length} movie(s) with ${MODEL}`);
 	return new Map(
 		input.verdicts.map((verdict: Json) => [
 			verdict.tmdb_id,

@@ -2,6 +2,9 @@ import type { Json } from '../types.ts';
 const crypto: typeof import('node:crypto') = require('node:crypto');
 const { readCache, writeCache }: import('./store.ts').Api = require('./store.ts');
 const { callAi, aiEnabled }: import('../aiUsage.ts').Api = require('../aiUsage.ts');
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('movie');
 
 // Content vectors for movies and TV shows (Voyage AI). A title's vector depends only on its TMDB
 // text, never on anyone's ratings, so each is computed once and shared by every subscriber; it is
@@ -75,7 +78,7 @@ async function requestEmbeddings(texts: string[]): Promise<number[][]> {
 			body: { input: texts, model: MODEL, input_type: 'document', output_dimension: DIMENSIONS },
 		});
 		if (status === 429 && attempt < MAX_ATTEMPTS) {
-			console.warn(`[movie] Voyage rate limit hit; waiting ${RATE_LIMIT_WAIT_MS / 1000}s (attempt ${attempt})`);
+			log.warn(`Voyage rate limit hit; waiting ${RATE_LIMIT_WAIT_MS / 1000}s (attempt ${attempt})`);
 			await new Promise((resolve) => setTimeout(resolve, RATE_LIMIT_WAIT_MS));
 			continue;
 		}
@@ -108,7 +111,7 @@ async function embed(items: EmbeddingItem[]) {
 		batchTokens += tokens;
 	}
 	await flush();
-	if (pending.length) console.log(`[movie] Embedded ${pending.length} title(s) with ${MODEL}`);
+	if (pending.length) log.info(`Embedded ${pending.length} title(s) with ${MODEL}`);
 }
 
 // Vectors already in the cache, without fetching anything (keys like 'movie:603').

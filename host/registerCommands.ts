@@ -5,6 +5,7 @@ const path: typeof import('node:path') = require('node:path');
 const { Routes }: typeof import('discord.js') = require('discord.js');
 
 const { DATA_DIR }: import('../services/env.ts').Api = require('../services/env.ts');
+const { createLogger }: import('../services/logger.ts').Api = require('../services/logger.ts');
 
 const STATE_FILE = path.join(DATA_DIR, 'registered-commands.json');
 
@@ -30,7 +31,7 @@ function versions(commands: Json) {
 	return commands.map((command: Json) => `${command.id}:${command.version}`).sort().join(',');
 }
 
-async function registerCommands({ rest, clientId, guildId, commands, log = console, stateFile = STATE_FILE }: Target, force = true) {
+async function registerCommands({ rest, clientId, guildId, commands, log = createLogger('discord'), stateFile = STATE_FILE }: Target, force = true) {
 	const bodies = splitCommands(commands);
 	const scopes = [];
 	if (guildId) scopes.push({ name: 'guild', route: Routes.applicationGuildCommands(clientId, guildId), body: bodies.guild });
@@ -54,7 +55,7 @@ async function registerCommands({ rest, clientId, guildId, commands, log = conso
 	for (const { name, route, body } of scopes) {
 		const data: Json = await rest.put(route, { body });
 		registered.push(versions(data));
-		log.log(`Registered ${name} commands, ${data.length}: ${data.map((command: Json) => command.name).join(', ')}`);
+		log.info(`Registered ${name} commands, ${data.length}: ${data.map((command: Json) => command.name).join(', ')}`);
 	}
 	try {
 		fs.mkdirSync(path.dirname(stateFile), { recursive: true });
@@ -71,7 +72,7 @@ async function syncCommands(target: Target) {
 		return await registerCommands(target, false);
 	}
 	catch (error) {
-		(target.log ?? console).warn('Could not register the slash commands (retried at the next start):', error.message);
+		(target.log ?? createLogger('discord')).warn('Could not register the slash commands (retried at the next start):', error.message);
 		return false;
 	}
 }

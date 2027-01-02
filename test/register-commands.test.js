@@ -25,7 +25,7 @@ beforeEach(() => {
 		clientId: '10',
 		guildId: '20',
 		commands,
-		log: { log: () => undefined, warn: () => undefined },
+		log: { info: () => undefined, warn: () => undefined },
 		stateFile: path.join(dir, 'data', 'registered.json'),
 	};
 });

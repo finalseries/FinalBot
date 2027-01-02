@@ -1,3 +1,7 @@
+const { createLogger }: import('../logger.ts').Api = require('../logger.ts');
+
+const log = createLogger('stats');
+
 // Statistics are kept per hour in UTC, as a number: hours since 1970. What day and what time of day that
 // was depends on TIMEZONE, and is only worked out when reading.
 
@@ -19,7 +23,7 @@ function pickTimezone(wanted = process.env.TIMEZONE) {
 		return new Intl.DateTimeFormat('en', { timeZone: wanted }).resolvedOptions().timeZone;
 	}
 	catch {
-		console.warn(`[stats] TIMEZONE "${wanted}" is unknown, using ${DEFAULT_TIMEZONE}. Write it like Europe/London.`);
+		log.warn(`TIMEZONE "${wanted}" is unknown, using ${DEFAULT_TIMEZONE}. Write it like Europe/London.`);
 		return DEFAULT_TIMEZONE;
 	}
 }

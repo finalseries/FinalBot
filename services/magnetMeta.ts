@@ -1,5 +1,8 @@
 import type { Json } from './types.ts';
 const crypto: typeof import('node:crypto') = require('node:crypto');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('magnet');
 
 // Looks up a magnet link's real name, size and file list. A magnet link only carries an info hash
 // (and sometimes a display name), so the .torrent metadata is fetched from a public torrent cache.
@@ -144,7 +147,7 @@ async function fetchTorrentMeta(
 		return body ? parseTorrent(body, infohash) : null;
 	}
 	catch (error) {
-		console.warn(`Magnet metadata lookup failed for ${infohash}: ${error.message}`);
+		log.warn(`Magnet metadata lookup failed for ${infohash}: ${error.message}`);
 		return null;
 	}
 }

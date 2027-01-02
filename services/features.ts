@@ -29,8 +29,8 @@ function listFeatures(env = process.env): Feature[] {
 function describeFeatures(env = process.env): string[] {
 	const features = listFeatures(env);
 	return [
-		`[setup] On: ${features.filter(({ on }) => on).map(({ name }) => name).join(', ')}.`,
-		...features.filter(({ on }) => !on).map(({ name, how }) => `[setup] Off: ${name}. Needs ${how}.`),
+		`On: ${features.filter(({ on }) => on).map(({ name }) => name).join(', ')}.`,
+		...features.filter(({ on }) => !on).map(({ name, how }) => `Off: ${name}. Needs ${how}.`),
 	];
 }
 

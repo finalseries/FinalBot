@@ -1,4 +1,5 @@
 import type { Log } from './types.ts';
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
 
 // How the process stops, for both bots. Anything that must happen before the exit registers a step with
 // onShutdown(); a signal (docker stop, a deploy, Ctrl+C) or a crash then runs the phases in this order:
@@ -16,7 +17,7 @@ const DRAIN_LIMIT_MS = 3 * 1000;
 
 function createLifecycle({
 	exit = (code: number) => process.exit(code),
-	log = console,
+	log = createLogger('process'),
 	limitMs = SHUTDOWN_LIMIT_MS,
 }: {
 	exit?: (code: number) => unknown;
@@ -37,7 +38,7 @@ function createLifecycle({
 					await run();
 				}
 				catch (error) {
-					log.warn(`[process] Shutdown step (${phase}) failed:`, error);
+					log.warn(`Shutdown step (${phase}) failed:`, error);
 				}
 			}));
 		}
@@ -45,7 +46,7 @@ function createLifecycle({
 
 	function shutdown(reason: string, code = 0) {
 		if (stopping) return stopping;
-		log.log(`[process] Shutting down (${reason}).`);
+		log.info(`Shutting down (${reason}).`);
 		// A step that hangs must not keep a stopped bot around.
 		const timer = setTimeout(() => exit(code), limitMs);
 		stopping = runPhases().then(() => {
@@ -64,10 +65,10 @@ function createLifecycle({
 			});
 		}
 		// One failed request nobody waited for: worth a log line, not worth taking the bot down (Node's default).
-		target.on('unhandledRejection', (error: unknown) => log.error('[process] Unhandled rejection:', error));
+		target.on('unhandledRejection', (error: unknown) => log.error('Unhandled rejection:', error));
 		// The state after an uncaught exception is unknown: stop, and let Docker start a fresh process.
 		target.on('uncaughtException', (error: Error) => {
-			log.error('[process] Uncaught exception:', error);
+			log.error('Uncaught exception:', error);
 			shutdown('uncaught exception', 1);
 		});
 	}

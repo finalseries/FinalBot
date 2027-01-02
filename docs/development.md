@@ -28,6 +28,7 @@ npm scripts go through `scripts/run.ts`, which uses `doppler run` only when ther
 ## Runtime rules
 
 - **Shutdown**: only `services/lifecycle.ts` handles SIGTERM and SIGINT and ends the bot's process. Register work that must finish first with `onShutdown('stop' | 'drain' | 'disconnect' | 'flush', fn)` instead of adding `process.on`. Everything has to finish within 9 seconds, because Docker kills the container after 10.
+- **Logging**: use `createLogger('<module>')` from `services/logger.ts` (`debug`, `info`, `warn`, `error`) instead of `console`; ESLint checks it. Each entry point calls `installLogFormat()` first, which adds the time and the level and applies `LOG_LEVEL`. Link parsing logs through `services/mediaLog.ts`, whose line format `scripts/repro-view.ts` reads.
 - **Interactions**: buttons, menus and commands share one listener in `host/interactions.ts`. It logs errors, answers the user, limits each person to 5 commands per 10 seconds, and says so when the bot is restarting. Feature code can simply `throw`.
 - **Connection**: `host/gateway.ts` logs disconnects. While connected it touches `/tmp/finalbot-ready` every 30 seconds for the compose health check. After 10 minutes offline it ends the process so that Docker restarts it.
 - **Command registration**: on startup, `host/registerCommands.ts` registers slash commands only when their definitions changed. It records them in `data/registered-commands.json`.

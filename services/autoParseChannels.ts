@@ -2,6 +2,7 @@ const fs: typeof import('node:fs') = require('node:fs');
 const path: typeof import('node:path') = require('node:path');
 
 const { DATA_DIR }: import('./env.ts').Api = require('./env.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
 
 // Who subscribed a channel, and when.
 interface Subscription {
@@ -15,7 +16,7 @@ type ChannelStore = ReturnType<typeof createChannelStore>;
 function createChannelStore({
 	dir = DATA_DIR,
 	fsImpl = fs,
-	log = console,
+	log = createLogger('media'),
 	now = Date.now,
 	maxPerGuild = 50,
 }: {

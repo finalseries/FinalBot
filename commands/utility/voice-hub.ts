@@ -7,6 +7,9 @@ const {
 	PermissionFlagsBits,
 }: typeof import('discord.js') = require('discord.js');
 const { createHub }: import('../../services/voiceHubs.ts').Api = require('../../services/voiceHubs.ts');
+const { createLogger }: import('../../services/logger.ts').Api = require('../../services/logger.ts');
+
+const log = createLogger('voice');
 
 const DEFAULT_HUB_NAME = '➕ 建立语音频道';
 
@@ -42,7 +45,7 @@ module.exports = {
 			});
 		}
 		catch (error) {
-			console.warn('[voice] Could not create a hub:', error.message);
+			log.warn('Could not create a hub:', error.message);
 			await interaction.reply({
 				content: '建立失败，请确认 bot 有「管理频道」权限。',
 				flags: MessageFlags.Ephemeral,

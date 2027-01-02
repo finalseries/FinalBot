@@ -21,7 +21,7 @@
 3. 用[邀请链接](#邀请链接)把 bot 加进服务器。
 4. 在服务器里试 `/x url:<影片链接>`，或用 `/stats-admin on` 开始统计。
 
-`docker compose logs finalbot` 会列出哪些功能开着、没开的缺什么设置（`[setup]` 开头的几行）。
+`docker compose logs finalbot` 会列出哪些功能开着、没开的缺什么设置（带 `[setup]` 的几行）。
 
 | 想要 | 怎么做 |
 |---|---|
@@ -231,7 +231,8 @@ tunnel 有两种模式：
 | `TOKEN` | ✅ | bot token |
 | `CLIENT_ID` | | Application ID。不填就从 token 算出来 |
 | `GUILD_ID` | | 你自己的服务器 ID。只给 `/portfolio`、`/ping`、`/user` 用：它们只注册到这个服务器，不填就没有 |
-| `TIMEZONE` | | 统计里「一天」从几点算起，例如 `Europe/London`，默认 `Asia/Taipei` |
+| `TIMEZONE` | | 统计里「一天」从几点算起，例如 `Europe/London`，默认 `Asia/Taipei`；运行日志的时间也用这个时区 |
+| `LOG_LEVEL` | | 运行日志印出哪些：`debug`、`info`（默认）、`warn`、`error`，只印这一级和更重要的 |
 | `MEDIA_AUTO_DOWNLOAD` | | Discord 自动解析总开关；设为 `true` 后还要在频道用 `/auto-parse on` 订阅，需要 Message Content Intent |
 | `MAGNET_WEBHOOK_URL` / `MAGNET_WEBHOOK_SECRET` / `MAGNET_USER_IDS` | | 三个都设了才开启磁力链接转交，只在**私信**生效：`MAGNET_USER_IDS` 里的用户（Discord 用户 ID，逗号分隔）私信 bot 磁力链接时，bot 会查标题和大小，回一张带「确认／取消」按钮的卡片；按确认后才用签章 webhook 把链接交给 OpenBot（由 OpenBot 的助手加进 PikPak）。其他人、服务器里的磁力链接一律忽略。bot 本身不持有 PikPak 帐密，也不删原消息。同一个磁力 30 分钟内只转交一次，卡片 10 分钟没按就过期。需要 Message Content Intent |
 | `FEEDBACK_WEBHOOK_URL` / `FEEDBACK_WEBHOOK_SECRET` | | 两个都设了才开启「回报 bot 问题」；网址是 OpenBot 接收回报的 webhook，密钥用来签章，格式与磁力转交相同 |

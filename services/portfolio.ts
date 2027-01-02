@@ -3,6 +3,9 @@ const crypto: typeof import('node:crypto') = require('node:crypto');
 const { EmbedBuilder }: typeof import('discord.js') = require('discord.js');
 const { fetchFearGreedIndex, formatFearGreed }: import('./fearGreed.ts').Api = require('./fearGreed.ts');
 const { fetchMstrMnav, formatMstrMnav }: import('./mstr.ts').Api = require('./mstr.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('portfolio');
 
 const EXCHANGE_MAP: Record<string, { envPrefix: string; inverseBalanceParams?: { type: string } }> = {
 	binance: { envPrefix: 'BINANCE', inverseBalanceParams: { type: 'delivery' } },
@@ -97,7 +100,7 @@ async function fetchUsdtToTwdRate() {
 		throw new Error('MAX USDT/TWD ticker is missing or invalid');
 	}
 	catch (error) {
-		console.warn(`Failed to fetch MAX USDT/TWD rate; using fallback ${fallbackRate}:`, error.message);
+		log.warn(`Failed to fetch MAX USDT/TWD rate; using fallback ${fallbackRate}:`, error.message);
 	}
 
 	return fallbackRate;
@@ -336,7 +339,7 @@ async function fetchBybitEarnPortfolio(client: Exchange, failures: string[]) {
 		}
 		catch (error) {
 			unavailable.push(category);
-			console.warn(`Bybit Earn ${category} positions unavailable:`, error.message);
+			log.warn(`Bybit Earn ${category} positions unavailable:`, error.message);
 		}
 	}
 
@@ -509,7 +512,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				spotTotal += spotPortfolio.total;
 			}
 			catch (error) {
-				console.warn(`Spot portfolio unavailable for ${target}:`, error.message);
+				log.warn(`Spot portfolio unavailable for ${target}:`, error.message);
 				failures.push(`${target} spot`);
 			}
 
@@ -520,7 +523,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				futuresUsdtTotal += futuresPortfolio.usdtTotal;
 			}
 			catch (error) {
-				console.warn(`Futures portfolio unavailable for ${target}:`, error.message);
+				log.warn(`Futures portfolio unavailable for ${target}:`, error.message);
 				failures.push(`${target} futures`);
 			}
 		}
@@ -534,7 +537,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				pionexTraderAccountTotal += pionexPortfolio.traderAccountTotal;
 			}
 			catch (error) {
-				console.warn('Pionex account balance unavailable:', error.message);
+				log.warn('Pionex account balance unavailable:', error.message);
 				failures.push('pionex');
 			}
 		}
@@ -546,7 +549,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				fundingTotal += fundingPortfolio.total;
 			}
 			catch (error) {
-				console.warn('Bybit Funding account unavailable:', error.message);
+				log.warn('Bybit Funding account unavailable:', error.message);
 				failures.push('bybit funding');
 			}
 
@@ -556,7 +559,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				earnTotal += earnPortfolio.total;
 			}
 			catch (error) {
-				console.warn('Bybit Earn portfolio unavailable:', error.message);
+				log.warn('Bybit Earn portfolio unavailable:', error.message);
 				failures.push('bybit earn');
 			}
 		}
@@ -568,7 +571,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				fundingTotal += fundingPortfolio.total;
 			}
 			catch (error) {
-				console.warn('Binance Funding account unavailable:', error.message);
+				log.warn('Binance Funding account unavailable:', error.message);
 				failures.push('binance funding');
 			}
 
@@ -578,7 +581,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				earnTotal += earnPortfolio.total;
 			}
 			catch (error) {
-				console.warn('Binance Earn portfolio unavailable:', error.message);
+				log.warn('Binance Earn portfolio unavailable:', error.message);
 				failures.push('binance earn');
 			}
 		}
@@ -590,7 +593,7 @@ async function getPortfolioSnapshot(exchangeName = 'all') {
 				inverseContractWalletTotal += inverseContractPortfolio.total;
 			}
 			catch (error) {
-				console.warn(`${target} inverse-contract wallet unavailable:`, error.message);
+				log.warn(`${target} inverse-contract wallet unavailable:`, error.message);
 				failures.push(`${target} inverse-contract wallet`);
 			}
 		}

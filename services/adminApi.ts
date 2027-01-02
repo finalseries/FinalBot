@@ -7,6 +7,9 @@ const util: typeof import('node:util') = require('node:util');
 const { AsyncLocalStorage }: typeof import('node:async_hooks') = require('node:async_hooks');
 
 const { onShutdown }: import('./lifecycle.ts').Api = require('./lifecycle.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('admin');
 
 // Keep the historical admin key until dependency rows and AI usage history migrate together.
 const ADMIN_PROJECT = 'yohaneowo-bot';
@@ -40,7 +43,7 @@ let flushing: Promise<void> | null = null;
 
 // Bound before installConsoleCapture() patches console, so this module's own warnings
 // never feed back into the runtime log queue.
-const warn = console.warn.bind(console);
+const warn = console.warn.bind(console, '[admin]');
 
 // Resolves to { ok, data, retryable }. 4xx means the admin rejected the payload, so
 // retrying the same thing would never succeed.
@@ -111,7 +114,7 @@ async function reportActivity(platform: Platform, externalId: string, loadGroup?
 function reportPortfolio(snapshot: Awaited<ReturnType<import('./portfolio.ts').Api['getPortfolioSnapshot']>>) {
 	// A partial subtotal must not replace the last complete balance in admin.
 	if (snapshot.failures.length || !snapshot.exchanges.length) {
-		console.warn('Skipped incomplete portfolio report:', snapshot.failures.join(', ') || 'no accounts');
+		log.warn('Skipped incomplete portfolio report:', snapshot.failures.join(', ') || 'no accounts');
 		return;
 	}
 	return post('/portfolio/report', {
@@ -216,7 +219,8 @@ function reportVoiceSession(session: VoiceSession) {
 }
 
 // Mirrors console.log/info/warn/error into the runtime log. source is 'discord' or 'line'.
-// The console still prints as before, so `docker logs` keeps the full output.
+// The console still prints as before, so `docker logs` keeps the full output. The admin keeps its own time
+// and level, and gets every line whatever LOG_LEVEL says.
 function installConsoleCapture(source: string) {
 	if (!enabled) return;
 	const levels = { log: 'info', info: 'info', warn: 'warn', error: 'error' } as const;

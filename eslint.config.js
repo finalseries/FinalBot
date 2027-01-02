@@ -62,4 +62,10 @@ module.exports = [
 			yoda: 'error',
 		},
 	},
+	{
+		// These log through services/logger.ts, which adds the module, the time and the level.
+		files: ['index.ts', 'line.ts', 'web.ts', 'commands/**/*.ts', 'host/**/*.ts', 'plugins/**/*.ts', 'services/**/*.ts'],
+		ignores: ['services/logger.ts', 'services/mediaLog.ts', 'services/adminApi.ts'],
+		rules: { 'no-console': 'error' },
+	},
 ];

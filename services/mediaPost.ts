@@ -6,6 +6,9 @@ const { reportParse, withLogSite }: import('./adminApi.ts').Api = require('./adm
 const { setBusyProbe }: import('./sites/chain.ts').Api = require('./sites/chain.ts');
 const { waitUntil }: import('./lifecycle.ts').Api = require('./lifecycle.ts');
 const { getFeature }: import('./botReport.ts').Api = require('./botReport.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('media');
 
 const MAX_CONCURRENT_DOWNLOADS = 2;
 const DEFAULT_UPLOAD_LIMIT_MB = 10;
@@ -136,7 +139,7 @@ async function postMediaInSiteScope({ url, maxBytes, sharerId, update, logContex
 	const setStatus = (content: string | Payload) => {
 		pendingEdit = pendingEdit
 			.then(() => update(content))
-			.catch((error) => console.warn('Media status edit failed:', error.message));
+			.catch((error) => log.warn('Media status edit failed:', error.message));
 		return pendingEdit;
 	};
 
@@ -281,7 +284,7 @@ async function replyWithMedia(message: import('discord.js').Message, url: string
 		});
 	}
 	catch (error) {
-		console.warn(`Media status reply failed for ${url}:`, error.message);
+		log.warn(`Media status reply failed for ${url}:`, error.message);
 		return false;
 	}
 }
@@ -307,7 +310,7 @@ async function autoParseMessage(message: import('discord.js').Message) {
 	// Only delete when every link was posted and the message had nothing else in it.
 	const handledAll = allPosted && urls.length === allUrls.length;
 	if (handledAll && message.deletable && isOnlyMediaUrls(message.content)) {
-		await message.delete().catch((error: Json) => console.warn('Failed to delete media link message:', error.message));
+		await message.delete().catch((error: Json) => log.warn('Failed to delete media link message:', error.message));
 	}
 }
 

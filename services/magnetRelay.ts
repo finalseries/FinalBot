@@ -7,6 +7,9 @@ const crypto: typeof import('node:crypto') = require('node:crypto');
 // credentials). Best-effort: a failure is reported to the user and never affects anything else.
 const { fetchTorrentMeta, formatBytes }: import('./magnetMeta.ts').Api = require('./magnetMeta.ts');
 const { postSigned, isHttpUrl }: import('./openbotWebhook.ts').Api = require('./openbotWebhook.ts');
+const { createLogger }: import('./logger.ts').Api = require('./logger.ts');
+
+const log = createLogger('magnet');
 
 const EVENT_TYPE = 'bot.magnet_request';
 const DEDUPE_WINDOW_MS = 30 * 60 * 1000;
@@ -202,7 +205,7 @@ async function handleMagnetMessage(
 			.reply({ ...payload, allowedMentions: { parse: [], repliedUser: false } })
 			.then(() => true)
 			.catch((error) => {
-				console.warn('Magnet card reply failed:', error.message);
+				log.warn('Magnet card reply failed:', error.message);
 				return false;
 			});
 
@@ -286,7 +289,7 @@ async function handleMagnetButton(
 	}
 	catch (error) {
 		entry.busy = false;
-		console.warn(`Magnet hand-off failed for ${entry.infohash}: ${error.message}`);
+		log.warn(`Magnet hand-off failed for ${entry.infohash}: ${error.message}`);
 		await interaction.editReply({ content: '⚠️ 转交失败，可以再按一次确认，或稍后重试' });
 		return true;
 	}

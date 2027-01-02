@@ -1,5 +1,8 @@
 const { SlashCommandBuilder }: typeof import('discord.js') = require('discord.js');
 const { getPortfolioSnapshot, createPortfolioEmbed, portfolioEnabled }: import('../../services/portfolio.ts').Api = require('../../services/portfolio.ts');
+const { createLogger }: import('../../services/logger.ts').Api = require('../../services/logger.ts');
+
+const log = createLogger('portfolio');
 
 module.exports = {
 	enabled: portfolioEnabled,
@@ -39,7 +42,7 @@ module.exports = {
 			await interaction.editReply({ embeds: [embed] });
 		}
 		catch (error) {
-			console.error(error);
+			log.error(error);
 			await interaction.editReply({ content: `Portfolio query failed: ${error.message}` });
 		}
 	},
